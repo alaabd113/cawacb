@@ -18,6 +18,9 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.input.pointer.pointerInput
@@ -196,21 +199,24 @@ private fun NightChart(city: CityLocation, tracks: List<NightTrack>, saved: List
     val point = track.points[sample]
     val item = Observation(city, track.body, point.epoch)
     val chosen = item in saved
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        tracks.forEachIndexed { i, line ->
-            val body = SolarCatalog.byId.getValue(line.body)
-            val shape = RoundedCornerShape(16.dp)
-            Column(Modifier.width(75.dp).clip(shape)
-                .background(if (target == i) body.accentColor.copy(alpha = 0.14f) else Color(0x0AFFFFFF))
-                .border(1.dp, if (target == i) body.accentColor else HairlineLight, shape)
-                .testTag("night_body_${line.body.name}").clickable { target = i }.padding(vertical = 7.dp),
-                horizontalAlignment = Alignment.CenterHorizontally) {
-                BodyGlyph(body, Modifier.size(32.dp))
-                Text(body.nameAr, color = StarlightInk, style = MaterialTheme.typography.labelMedium)
-                Text(remember(line, city, now) {
-                    line.bestAfter(now)?.let { AstrophysicsEngine.formatLocalTime(line.points[it].epoch, city.tzId) } ?: "—"
-                },
-                    color = NebulaSlate, fontSize = 11.sp, fontFamily = JetBrainsMonoFontFamily)
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val cellWidth = maxOf((maxWidth - 25.dp) / 6f, 52.dp * LocalDensity.current.fontScale)
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            tracks.forEachIndexed { i, line ->
+                val body = SolarCatalog.byId.getValue(line.body)
+                val shape = RoundedCornerShape(16.dp)
+                Column(Modifier.width(cellWidth).clip(shape)
+                    .background(if (target == i) body.accentColor.copy(alpha = 0.14f) else Color(0x0AFFFFFF))
+                    .border(1.dp, if (target == i) body.accentColor else HairlineLight, shape)
+                    .testTag("night_body_${line.body.name}").clickable { target = i }.padding(vertical = 7.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally) {
+                    BodyGlyph(body, Modifier.size(32.dp))
+                    Text(body.nameAr, color = StarlightInk, style = MaterialTheme.typography.labelMedium)
+                    Text(remember(line, city, now) {
+                        line.bestAfter(now)?.let { AstrophysicsEngine.formatLocalTime(line.points[it].epoch, city.tzId) } ?: "—"
+                    },
+                        color = NebulaSlate, fontSize = 11.sp, fontFamily = JetBrainsMonoFontFamily)
+                }
             }
         }
     }
@@ -222,12 +228,12 @@ private fun NightChart(city: CityLocation, tracks: List<NightTrack>, saved: List
             }
             AltitudeChart(track, city, sample) { sample = it }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("الارتفاع  ${point.altitude.roundToInt()}°", color = AstralCyanSoft)
-                Text("السمت  ${point.position.azimuthDeg.roundToInt()}°", color = StarlightInk)
-                Text("الشمس  ${point.sunAltitude.roundToInt()}°", color = ChampagneGold)
+                Text("الارتفاع  \u200E${point.altitude.roundToInt()}°", color = AstralCyanSoft)
+                Text("الشمس  \u200E${point.sunAltitude.roundToInt()}°", color = ChampagneGold)
             }
         }
     }
+    DirectionReadout(point)
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(when {
             point.epoch < now -> "وقت سابق · محاكاة"
@@ -260,44 +266,104 @@ private fun NightChart(city: CityLocation, tracks: List<NightTrack>, saved: List
 }
 
 @Composable
+private fun DirectionReadout(point: NightSample) {
+    val azimuth = point.position.azimuthDeg
+    val heading = listOf("الشمال", "الشمال الشرقي", "الشرق", "الجنوب الشرقي",
+        "الجنوب", "الجنوب الغربي", "الغرب", "الشمال الغربي")[((azimuth + 360.0) / 45).roundToInt() % 8]
+    val moon = remember(point.epoch) { AstrophysicsEngine.computeLunarPhase(point.epoch) }
+    Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(72.dp), contentAlignment = Alignment.Center) {
+            Canvas(Modifier.fillMaxSize()) {
+                val r = size.minDimension * 0.36f
+                drawCircle(HairlineGold, r, style = Stroke(1.dp.toPx()))
+                for (i in 0..23) rotate(i * 15f) {
+                    val length = if (i % 6 == 0) 5.dp else 2.dp
+                    drawLine(if (i == 0) ChampagneGold else NebulaSlate,
+                        center - Offset(0f, r), center - Offset(0f, r - length.toPx()), 1.dp.toPx())
+                }
+                rotate(azimuth.toFloat()) {
+                    val needle = Path().apply {
+                        moveTo(center.x, center.y - r * 0.86f)
+                        lineTo(center.x + r * 0.2f, center.y + r * 0.28f)
+                        lineTo(center.x, center.y + r * 0.14f)
+                        lineTo(center.x - r * 0.2f, center.y + r * 0.28f)
+                        close()
+                    }
+                    drawPath(needle, AstralCyan)
+                }
+            }
+            Text("N", Modifier.align(Alignment.TopCenter).background(ObsidianDeep),
+                fontFamily = SpaceGroteskFontFamily, fontSize = 10.sp, lineHeight = 12.sp, color = ChampagneGold)
+        }
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("$heading  ·  \u200E${azimuth.roundToInt() % 360}°", color = StarlightInk,
+                style = MaterialTheme.typography.titleMedium)
+            Text("${moon.phaseNameAr}  ·  إضاءة ${moon.illuminationPercent}%",
+                style = MaterialTheme.typography.bodySmall, color = NebulaSlate)
+        }
+    }
+}
+
+@Composable
 private fun AltitudeChart(track: NightTrack, city: CityLocation, index: Int, select: (Int) -> Unit) {
     val points = track.points
     val last = points.lastIndex
+    val twilight = remember(points) {
+        Brush.horizontalGradient(points.map {
+            ChampagneGold.copy(alpha = 0.14f * ((it.sunAltitude + 18) / 28).coerceIn(0.0, 1.0).toFloat())
+        })
+    }
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-        Canvas(Modifier.fillMaxWidth().height(166.dp).testTag("night_curve")
-            .pointerInput(track) { detectTapGestures { select((it.x / size.width * last).roundToInt().coerceIn(0, last)) } }
-            .pointerInput(track) {
-                detectHorizontalDragGestures { change, _ ->
-                    change.consume()
-                    select((change.position.x / size.width * last).roundToInt().coerceIn(0, last))
+        Row(Modifier.fillMaxWidth()) {
+            Box(Modifier.width(28.dp).height(166.dp)) {
+                for (degree in listOf(0, 30, 60, 90)) {
+                    val y = 166.dp * ((95 - degree) / 115f) - 7.dp
+                    Text("$degree°", Modifier.offset(y = y), fontFamily = JetBrainsMonoFontFamily,
+                        color = NebulaSlate, fontSize = 10.sp, lineHeight = 14.sp)
                 }
-            }) {
-            fun x(i: Int) = size.width * i / last
-            fun y(deg: Double) = size.height * ((95.0 - deg.coerceAtLeast(-15.0)) / 115.0).toFloat()
-            fun xy(i: Int) = Offset(x(i), y(points[i].altitude))
-            val fill = Path().apply { moveTo(0f, y(-15.0)) }
-            for (i in 0..last) {
-                val opacity = ((points[i].sunAltitude + 18) / 28).coerceIn(0.0, 1.0).toFloat()
-                drawRect(ChampagneGold.copy(alpha = opacity * 0.12f), Offset(x(i), 0f), Size(size.width/last + 1f, size.height))
-                fill.lineTo(x(i), y(points[i].altitude))
             }
-            fill.lineTo(size.width, y(-15.0)); fill.close()
-            drawPath(fill, Brush.verticalGradient(listOf(AstralCyan.copy(alpha = 0.24f), Color.Transparent)))
-            for (a in listOf(0.0, 30.0, 60.0, 90.0)) {
-                drawLine(if (a == 0.0) NebulaSlate else HairlineLight, Offset(0f, y(a)), Offset(size.width, y(a)), 1.dp.toPx())
+            Canvas(Modifier.weight(1f).height(166.dp).testTag("night_curve")
+                .pointerInput(track) { detectTapGestures { select((it.x / size.width * last).roundToInt().coerceIn(0, last)) } }
+                .pointerInput(track) {
+                    detectHorizontalDragGestures { change, _ ->
+                        change.consume()
+                        select((change.position.x / size.width * last).roundToInt().coerceIn(0, last))
+                    }
+                }) {
+                fun x(i: Int) = size.width * i / last
+                fun y(deg: Double) = size.height * ((95.0 - deg.coerceAtLeast(-15.0)) / 115.0).toFloat()
+                fun xy(i: Int) = Offset(x(i), y(points[i].altitude))
+                val fill = Path().apply { moveTo(0f, y(-15.0)) }
+                drawRect(twilight)
+                for (i in 0..last) {
+                    fill.lineTo(x(i), y(points[i].altitude))
+                }
+                fill.lineTo(size.width, y(-15.0)); fill.close()
+                drawPath(fill, Brush.verticalGradient(listOf(AstralCyan.copy(alpha = 0.24f), Color.Transparent)))
+                for (a in listOf(0.0, 30.0, 60.0, 90.0)) {
+                    drawLine(if (a == 0.0) NebulaSlate else HairlineLight, Offset(0f, y(a)), Offset(size.width, y(a)), 1.dp.toPx())
+                }
+                for (i in 1..last) {
+                    if (points[i].altitude < -15 && points[i-1].altitude < -15) continue
+                    drawLine(if (points[i].suitable) AstralCyan else NebulaSlate, xy(i-1), xy(i),
+                        if (points[i].suitable) 2.6.dp.toPx() else 1.3.dp.toPx(), cap = StrokeCap.Round)
+                }
+                drawLine(ChampagneGold.copy(alpha = 0.68f), Offset(x(index), 0f), Offset(x(index), size.height), 1.dp.toPx())
+                drawCircle(ChampagneGold.copy(alpha = 0.22f), 11.dp.toPx(), xy(index))
+                drawCircle(ChampagneGold, 5.dp.toPx(), xy(index))
             }
-            for (i in 1..last) {
-                if (points[i].altitude < -15 && points[i-1].altitude < -15) continue
-                drawLine(if (points[i].suitable) AstralCyan else NebulaSlate, xy(i-1), xy(i),
-                    if (points[i].suitable) 2.8.dp.toPx() else 1.3.dp.toPx())
-            }
-            drawLine(ChampagneGold.copy(alpha = 0.68f), Offset(x(index), 0f), Offset(x(index), size.height), 1.dp.toPx())
-            drawCircle(ChampagneGold.copy(alpha = 0.22f), 11.dp.toPx(), xy(index))
-            drawCircle(ChampagneGold, 5.dp.toPx(), xy(index))
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            for (i in 0..4) Text(AstrophysicsEngine.formatLocalTime(points[i*last/4].epoch, city.tzId),
-                fontSize = 10.sp, fontFamily = JetBrainsMonoFontFamily, color = NebulaSlate)
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(start = 28.dp).height(19.dp)) {
+            val w = maxWidth
+            val cell = 40.dp
+            for (i in 0..4) {
+                val k = i * last / 4
+                val left = (w * (k.toFloat() / last) - cell / 2f).coerceIn(0.dp, maxOf(0.dp, w - cell))
+                Text(AstrophysicsEngine.formatLocalTime(points[k].epoch, city.tzId),
+                    Modifier.offset(x = left).width(cell), textAlign = TextAlign.Center, maxLines = 1,
+                    fontSize = 10.sp, fontFamily = JetBrainsMonoFontFamily, color = NebulaSlate)
+            }
         }
     }
 }
