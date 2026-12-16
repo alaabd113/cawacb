@@ -137,6 +137,8 @@ class CosmosGlRenderer(
     // Earth Sky perspective camera (azimuth deg, altitude deg)
     private var skyAzimuthDeg = 180f
     private var skyAltitudeDeg = 22f
+    private var skyFov = 58f
+    private var skyTargetFov = 58f
     private var skyTargetAz = 180f
     private var skyTargetAlt = 22f
     private var skyVelAz = 0f
@@ -211,8 +213,8 @@ class CosmosGlRenderer(
         if (uiState.voyage != null || uiState.nightPlannerOpen) return
         if (uiState.mode == CosmosMode.HELICAL) helixManual = true
         val sens = 0.0034f
-        val dAz = -dx * 0.16f
-        val dAlt = dy * 0.14f
+        val dAz = -dx * 0.16f * skyFov / 58f
+        val dAlt = dy * 0.14f * skyFov / 58f
         when (uiState.mode) {
             CosmosMode.EARTH_SKY -> {
                 skyTargetAz = ((skyTargetAz + dAz) + 360f) % 360f
@@ -252,7 +254,7 @@ class CosmosGlRenderer(
             CosmosMode.GALAXY -> {
                 targetRadius = (targetRadius * inv).coerceIn(22f, 280f)
             }
-            CosmosMode.EARTH_SKY -> Unit
+            CosmosMode.EARTH_SKY -> skyTargetFov = (skyTargetFov * inv).coerceIn(12f, 80f)
             CosmosMode.HELICAL -> {
                 helixFramed = false
                 targetRadius = (targetRadius * inv).coerceIn(38f, 3000f)
@@ -295,7 +297,9 @@ class CosmosGlRenderer(
                 targetTheta = 0.65f; targetPhi = 0.90f; targetRadius = 128f
             }
             CosmosMode.EARTH_SKY -> {
-                skyTargetAz = 180f; skyTargetAlt = 24f
+                skyTargetFov = 58f
+                skyTargetAz = uiState.skyAim?.azimuthDeg?.toFloat() ?: 180f
+                skyTargetAlt = uiState.skyAim?.altitudeDeg?.toFloat()?.coerceIn(-12f, 89.9f) ?: 24f
             }
             CosmosMode.HELICAL -> {
                 resetHelix(uiState, entering = false)
@@ -552,6 +556,11 @@ class CosmosGlRenderer(
             filmScene = null
         }
         val st = if (chapter != null) directorScene(base, chapter) else base
+        // The opaque observatory panel uses its own canvas. Re-sync on first visible frame.
+        if (st.nightPlannerOpen) {
+            clockInitialized = false
+            return
+        }
         // Continuous 60/120 FPS render-thread simulation clock (decoupled from 5 Hz Compose UI ticks)
         val baseSpeed = TimeSpeeds.options[st.speedIndex.coerceIn(TimeSpeeds.options.indices)].multiplierSecondsPerSecond
         val targetSpeedMult = if (st.isPlaying) baseSpeed * (if (st.isReversed) -1.0 else 1.0) else 0.0
@@ -624,6 +633,7 @@ class CosmosGlRenderer(
 
         if (st.mode == CosmosMode.EARTH_SKY && aimVersion != st.clockSyncVersion) {
             aimVersion = st.clockSyncVersion
+            skyTargetFov = if (st.skyAim == null) 58f else 32f
             st.skyAim?.let {
                 skyVelAz = 0f; skyVelAlt = 0f
                 skyTargetAz = it.azimuthDeg.toFloat()
@@ -858,6 +868,7 @@ class CosmosGlRenderer(
         Matrix.translateM(modelM, 0, camX, camY, camZ)
         Matrix.multiplyMM(mvpM, 0, vpM, 0, modelM, 0)
         starsProg.use()
+        starsProg.setVec3("uOccultingMoon", 0f, 0f, 0f)
         starsProg.setMat4("uMvp", mvpM)
         starsProg.setFloat("uTime", if (helical) surfaceTime else elapsedSec)
         starsProg.setFloat("uPixelRatio", pixelRatio)
@@ -1381,7 +1392,8 @@ class CosmosGlRenderer(
         }
 
         val aspect = viewportW.toFloat() / viewportH.toFloat()
-        val fovDeg = 58f
+        skyFov += (skyTargetFov - skyFov) * dampK
+        val fovDeg = skyFov
         val tanHalfFov = kotlin.math.tan(fovDeg * 0.5 * PI / 180.0).toFloat()
 
         // 1. Living Observatory Sky Dome (Rayleigh/Mie + Real Illuminated Moon + Planets + Mountains + Meteors + Clouds)
@@ -1422,6 +1434,8 @@ class CosmosGlRenderer(
         GLES30.glEnable(GLES30.GL_BLEND)
         GLES30.glBlendFunc(GLES30.GL_ONE, GLES30.GL_ONE)
         starsProg.use()
+        starsProg.setMat4("uToHorizon", modelM)
+        starsProg.setVec3("uOccultingMoon", moonDir.x, moonDir.y, moonDir.z)
         starsProg.setMat4("uMvp", mvpM)
         starsProg.setFloat("uTime", elapsedSec)
         starsProg.setFloat("uPixelRatio", pixelRatio)
@@ -1449,7 +1463,8 @@ class CosmosGlRenderer(
                 val hz = AstrophysicsEngine.bodyHorizontalAtCity(spec.id, st.selectedCity, skyEpoch)
                 if (hz.altitudeDeg > 1.5) {
                     val p = AstrophysicsEngine.horizontalToUnitVec(hz.altitudeDeg, hz.azimuthDeg) * 120f
-                    projectToLabel("sky_${spec.id}", "${spec.nameAr} (${hz.altitudeDeg.toInt()}°)", p, spec.accentColor)?.let {
+                    val clearance = if (spec.id == CelestialBodyId.MOON || spec.id == CelestialBodyId.SUN) 4.8f else 1.8f
+                    projectToLabel("sky_${spec.id}", "${spec.nameAr} (${hz.altitudeDeg.toInt()}°)", p - up * clearance, spec.accentColor)?.let {
                         labels.add(it)
                     }
                 }
@@ -1532,6 +1547,7 @@ class CosmosGlRenderer(
 
         // 1. Distant universe background stars
         starsProg.use()
+        starsProg.setVec3("uOccultingMoon", 0f, 0f, 0f)
         starsProg.setMat4("uMvp", vpM)
         starsProg.setFloat("uTime", elapsedSec)
         starsProg.setFloat("uPixelRatio", pixelRatio)

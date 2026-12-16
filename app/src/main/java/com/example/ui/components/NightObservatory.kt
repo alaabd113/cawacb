@@ -22,6 +22,10 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalContext
+import android.content.Intent
+import android.provider.CalendarContract
+import android.widget.Toast
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
@@ -60,6 +64,7 @@ fun NightObservatory(
     state: CosmosUiState, onObserve: (Observation) -> Unit,
     onSave: (Observation) -> Unit, onClose: () -> Unit
 ) {
+    val context = LocalContext.current
     var cityId by rememberSaveable { mutableStateOf(state.selectedCity.id) }
     val city = CityCatalog.cities.first { it.id == cityId }
     var day by rememberSaveable { mutableIntStateOf(0) }
@@ -67,7 +72,7 @@ fun NightObservatory(
     var library by rememberSaveable { mutableStateOf(false) }
     val now = rememberSaveable { System.currentTimeMillis() }
     val dates = remember(city, now) {
-        val fmt = SimpleDateFormat("EEE d MMM", Locale("ar")).apply { timeZone = TimeZone.getTimeZone(city.tzId) }
+        val fmt = SimpleDateFormat("EEE d MMM", Locale.forLanguageTag("ar")).apply { timeZone = TimeZone.getTimeZone(city.tzId) }
         (0..6).map { fmt.format(Date(NightPlanner.window(city, now, it).first)) }
     }
     val shape = RoundedCornerShape(20.dp)
@@ -98,9 +103,24 @@ fun NightObservatory(
                         Row(Modifier.fillMaxWidth().clip(shape).background(ObsidianElevated).padding(8.dp),
                             verticalAlignment = Alignment.CenterVertically) {
                             BodyGlyph(spec, Modifier.size(44.dp))
-                            Column(Modifier.weight(1f).clickable { onObserve(item) }.padding(8.dp)) {
+                            Column(Modifier.weight(1f).testTag("saved_${item.key}").clickable { onObserve(item) }.padding(8.dp)) {
                                 Text("${spec.nameAr}  ·  ${item.city.nameAr}", color = ChampagneBright)
                                 Text(item.localTime, color = AstralCyanSoft, fontFamily = JetBrainsMonoFontFamily, fontSize = 12.sp)
+                            }
+                            IconButton(onClick = {
+                                val draft = Intent(Intent.ACTION_INSERT, CalendarContract.Events.CONTENT_URI)
+                                    .putExtra(CalendarContract.Events.TITLE, "رصد ${spec.nameAr} · Cosmos IX")
+                                    .putExtra(CalendarContract.Events.EVENT_LOCATION, item.city.nameAr)
+                                    .putExtra(CalendarContract.Events.EVENT_TIMEZONE, item.city.tzId)
+                                    .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, item.epoch)
+                                    .putExtra(CalendarContract.EXTRA_EVENT_END_TIME, item.epoch + 10 * 60_000L)
+                                try {
+                                    context.startActivity(draft)
+                                } catch (_: android.content.ActivityNotFoundException) {
+                                    Toast.makeText(context, "لا يوجد تطبيق تقويم متاح", Toast.LENGTH_SHORT).show()
+                                }
+                            }) {
+                                Icon(Icons.Rounded.Event, "فتح الموعد في التقويم", tint = AstralCyanSoft)
                             }
                             IconButton(onClick = { onSave(item) }) {
                                 Icon(Icons.Rounded.Bookmark, "إزالة الموعد", tint = ChampagneGold)
@@ -145,6 +165,7 @@ fun NightObservatory(
                             try {
                                 tracks = withContext(Dispatchers.Default) {
                                     NightPlanner.compute(city, NightPlanner.window(city, now, day))
+                                        .sortedByDescending { line -> line.bestAfter(now)?.let { line.points[it].altitude } ?: -90.0 }
                                 }
                             } catch (e: kotlinx.coroutines.CancellationException) {
                                 throw e
@@ -155,7 +176,7 @@ fun NightObservatory(
                         when {
                             failed -> TextButton(onClick = { retry++ }) { Text("تعذّر حساب السماء. أعد المحاولة") }
                             tracks == null -> LinearProgressIndicator(Modifier.fillMaxWidth(), color = AstralCyan)
-                            else -> NightChart(city, checkNotNull(tracks), state.savedNights, onObserve, onSave)
+                            else -> NightChart(city, checkNotNull(tracks), state.savedNights, now, onObserve, onSave)
                         }
                     }
                 }
@@ -165,12 +186,13 @@ fun NightObservatory(
 }
 
 @Composable
-private fun NightChart(city: CityLocation, tracks: List<NightTrack>, saved: List<Observation>,
+private fun NightChart(city: CityLocation, tracks: List<NightTrack>, saved: List<Observation>, now: Long,
                        onObserve: (Observation) -> Unit, onSave: (Observation) -> Unit) {
     var target by rememberSaveable { mutableIntStateOf(0) }
     val track = tracks[target]
     val spec = SolarCatalog.byId.getValue(track.body)
-    var sample by rememberSaveable(target) { mutableIntStateOf(track.best ?: track.highest) }
+    val upcoming = remember(track, now) { track.bestAfter(now) }
+    var sample by rememberSaveable(target) { mutableIntStateOf(upcoming ?: track.best ?: track.highest) }
     val point = track.points[sample]
     val item = Observation(city, track.body, point.epoch)
     val chosen = item in saved
@@ -185,7 +207,9 @@ private fun NightChart(city: CityLocation, tracks: List<NightTrack>, saved: List
                 horizontalAlignment = Alignment.CenterHorizontally) {
                 BodyGlyph(body, Modifier.size(32.dp))
                 Text(body.nameAr, color = StarlightInk, style = MaterialTheme.typography.labelMedium)
-                Text(line.best?.let { AstrophysicsEngine.formatLocalTime(line.points[it].epoch, city.tzId) } ?: "—",
+                Text(remember(line, city, now) {
+                    line.bestAfter(now)?.let { AstrophysicsEngine.formatLocalTime(line.points[it].epoch, city.tzId) } ?: "—"
+                },
                     color = NebulaSlate, fontSize = 11.sp, fontFamily = JetBrainsMonoFontFamily)
             }
         }
@@ -206,15 +230,16 @@ private fun NightChart(city: CityLocation, tracks: List<NightTrack>, saved: List
     }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(when {
+            point.epoch < now -> "وقت سابق · محاكاة"
             point.altitude < 0 -> "تحت الأفق"
             point.sunAltitude > -6 -> "السماء مضيئة"
             !point.suitable -> "قريب من الأفق"
             else -> "ارتفاع مناسب بعد الشفق المدني"
         }, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
             color = if (point.suitable) EmeraldStatus else AccretionGlow)
-        track.best?.let { best ->
+        (upcoming ?: track.best)?.let { best ->
             TextButton(onClick = { sample = best }, modifier = Modifier.testTag("night_best")) {
-                Text("أعلى نقطة ليلاً", color = ChampagneGold)
+                Text(if (upcoming != null) "أعلى فرصة قادمة" else "أعلى نقطة ليلاً", color = ChampagneGold)
             }
         }
     }

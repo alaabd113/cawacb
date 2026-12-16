@@ -19,6 +19,7 @@ class ObservatoryTest {
         assertNotNull(tracks.first().best)
         for (track in tracks) {
             assertEquals(109, track.points.size)
+            assertNull(track.bestAfter(window.last + 1))
             val point = track.best?.let { track.points[it] }
             if (point != null) {
                 assertTrue(point.altitude >= 10 && point.sunAltitude <= -6)

@@ -33,7 +33,9 @@ data class NightSample(val epoch: Long, val sunAltitude: Double, val position: H
 }
 
 data class NightTrack(val body: CelestialBodyId, val points: List<NightSample>) {
-    val best = points.indices.filter { points[it].suitable }.maxByOrNull { points[it].altitude }
+    fun bestAfter(epoch: Long) = points.indices.filter { points[it].epoch >= epoch && points[it].suitable }
+        .maxByOrNull { points[it].altitude }
+    val best = bestAfter(Long.MIN_VALUE)
     val highest = points.indices.maxBy { points[it].altitude }
 }
 

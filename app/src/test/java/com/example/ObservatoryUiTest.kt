@@ -9,6 +9,10 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.core.app.ApplicationProvider
 import com.example.domain.CosmosMode
+import com.example.data.PreferencesRepository
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import androidx.compose.ui.semantics.SemanticsActions
 import com.example.ui.CosmosScreen
 import com.example.ui.theme.CosmosTheme
 import com.example.viewmodel.CosmosViewModel
@@ -54,10 +58,19 @@ class ObservatoryUiTest {
             png.outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
             image.recycle()
         }
-        rule.onNodeWithTag("night_bookmark").performScrollTo().performClick()
-        rule.waitUntil(10_000) { vm.uiState.value.savedNights.isNotEmpty() }
+        rule.onNodeWithTag("night_bookmark").performScrollTo().assertIsEnabled()
+            .performSemanticsAction(SemanticsActions.OnClick)
+        // DataStore posts back to the main looper. Drain it while polling, including
+        // on Robolectric where simply reading StateFlow does not pump that looper.
+        rule.waitUntil(10_000) {
+            rule.runOnIdle { vm.uiState.value.savedNights.isNotEmpty() }
+        }
         val saved = vm.uiState.value.savedNights.first()
-        rule.onNodeWithTag("night_observe").performScrollTo().performClick()
+        val secondReader = PreferencesRepository(ApplicationProvider.getApplicationContext<Application>())
+        assertEquals(listOf(saved), runBlocking { secondReader.savedNights.first() })
+        tap("night_saved")
+        rule.onNodeWithTag("saved_${saved.key}").assertIsDisplayed().performClick()
+        rule.waitForIdle()
         val state = vm.uiState.value
         assertEquals(CosmosMode.EARTH_SKY, state.mode)
         assertEquals(saved.epoch, state.simEpochMillis)

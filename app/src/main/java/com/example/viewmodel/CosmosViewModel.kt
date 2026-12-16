@@ -170,7 +170,8 @@ class CosmosViewModel(
     }
 
     fun openNightPlanner(open: Boolean) {
-        _uiState.update { it.copy(nightPlannerOpen = open, activeDrawer = ActiveDrawer.NONE, toastMessage = null) }
+        _uiState.update { it.copy(nightPlannerOpen = open, activeDrawer = ActiveDrawer.NONE, toastMessage = null,
+            clockSyncVersion = it.clockSyncVersion + if (open) 0L else 1L) }
     }
 
     fun toggleObservation(item: Observation) {
@@ -460,7 +461,7 @@ class CosmosViewModel(
         audio8D.triggerChime(620f)
         _uiState.update {
             it.copy(
-                selectedCity = city,
+                selectedCity = city, skyAim = null,
                 skyTelemetry = AstrophysicsEngine.computeSkyTelemetry(
                     city, it.simEpochMillis, it.skyTelemetry.cameraAzimuthDeg, it.skyTelemetry.cameraAltitudeDeg
                 )

@@ -40,6 +40,7 @@ fun VoyageControls(voyage: Voyage, toggle: () -> Unit, seek: (Int) -> Unit, clos
     BoxWithConstraints(Modifier.fillMaxSize().testTag("voyage_player")) {
         val short = maxHeight < 500.dp
         val cut = when {
+            !voyage.playing -> 0f
             current.ordinal > 0 && phase < 0.043f -> 1f - phase / 0.043f
             current != Chapter.KERR && phase > 0.957f -> (phase - 0.957f) / 0.043f
             else -> 0f

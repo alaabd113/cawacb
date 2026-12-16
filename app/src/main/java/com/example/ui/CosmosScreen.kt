@@ -129,8 +129,11 @@ fun CosmosScreen(
         }
     }
 
-    LaunchedEffect(state) {
-        renderer.updateState(state)
+    androidx.compose.runtime.SideEffect { renderer.updateState(state) }
+    LaunchedEffect(glSurfaceRef, state.nightPlannerOpen) {
+        glSurfaceRef?.renderMode = if (state.nightPlannerOpen) {
+            android.opengl.GLSurfaceView.RENDERMODE_WHEN_DIRTY
+        } else android.opengl.GLSurfaceView.RENDERMODE_CONTINUOUSLY
     }
 
     val sensorsOn = state.gyroscopeEnabled && state.mode == CosmosMode.EARTH_SKY &&

@@ -38,6 +38,16 @@ At lens strength 1.0 the shader integrates the [Kerr null potentials](https://ar
 - Topocentric horizon coordinates with atmospheric refraction (`Refraction.Normal`) and aberration via Astronomy Engine for 12 global & Middle Eastern cities.
 - Renders real **Moon phase & illumination** oriented to the Sun, 5 naked-eye planets, 40 Hipparcos bright stars with Arabic names, 8 constellations, animated meteors, mountain/city horizon panorama, live weather cloud cover (Open-Meteo), gyroscope sky-pointing, live azimuth compass, and local sunrise/sunset times.
 
+### Night planner and saved observations
+- Open **مرصد الليلة** to plan one of seven nights in any catalog city. The timeline runs from 15:00 to 09:00 local time across daylight-saving changes. Before 09:00 the first night starts on the previous date.
+- Tap or drag the altitude chart to inspect 10-minute samples for the Moon and five planets. The suggested time is the highest upcoming sample with altitude ≥10° and solar altitude ≤−6°. This is a planning heuristic. It does not predict visibility, account for buildings or estimate sky brightness. Earlier samples remain available for simulation.
+- Save a sample locally, open the paused sky aligned with its azimuth and elevation, or open a calendar draft for review. No calendar permission or background reminders are requested. Pinch to vary vertical field of view from 12° to 80°. Moon and planet discs in the sky are exaggerated for legibility.
+- **سماؤك الآن** synchronizes to the device clock. Cloud overlays require valid recent current weather near the displayed time. No live weather is inferred from fallback data.
+
+### Guided voyage
+- **رحلة 60 ث** plays five camera moves in the live engine. Each 12-second chapter has a caption, seek target and pause/replay controls. The camera and simulation are separate from the interactive session. Leaving the player restores the interactive camera.
+- The Android checks exercise planner calculations, saved appointments, time controls and navigation. The observatory preview artifact is a native Robolectric render of the Compose planner with the GL surface disabled.
+
 ### 5. Milky Way 3D (`درب التبانة`)
 - 3D volumetric barred-spiral galactic core disc, multi-arm starfield, and pulsing Solar System location beacon.
 

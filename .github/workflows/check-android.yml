@@ -41,6 +41,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
       - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
         with:
           name: CosmosIX-observatory-preview
           path: app/build/reports/observatory/*.png

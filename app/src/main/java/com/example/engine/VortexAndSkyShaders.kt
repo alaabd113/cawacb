@@ -240,7 +240,7 @@ object VortexAndSkyShaders {
             float ridgeH = max(-0.006, 0.012 + mtn1 * 0.7 + abs(mtn2) * 0.55);
 
             float dayFactor = smoothstep(-0.16, 0.24, sunAlt);
-            float twilight = exp(-pow((sunAlt + 0.02) / 0.14, 2.0));
+            float twilight = exp(-pow(abs(sunAlt + 0.02) / 0.14, 2.0));
             float nightVis = 1.0 - smoothstep(-0.14, 0.06, sunAlt);
 
             if (y < ridgeH) {
@@ -274,7 +274,7 @@ object VortexAndSkyShaders {
             float altDeg = asin(clamp(y, -1.0, 1.0)) * 57.2958;
             float azDeg = az * 57.2958;
             float altLine = exp(-pow(abs(fract(altDeg / 30.0 + 0.5) - 0.5) * 65.0, 2.0));
-            float azLine = exp(-pow(abs(fract(azDeg / 45.0 + 0.5) - 0.5) * 80.0, 2.0)) * smoothstep(82.0, 62.0, altDeg);
+            float azLine = exp(-pow(abs(fract(azDeg / 45.0 + 0.5) - 0.5) * 80.0, 2.0)) * (1.0 - smoothstep(62.0, 82.0, altDeg));
             sky += vec3(0.24, 0.62, 0.88) * max(altLine, azLine) * 0.055 * (0.35 + 0.65 * nightVis);
 
             // Sun disc & Mie aureole glow
@@ -300,7 +300,7 @@ object VortexAndSkyShaders {
                 vec3 mDir = normalize(uMoonDir);
                 float mDot = dot(rd, mDir);
                 // Soft lunar atmospheric halo
-                float mHalo = pow(max(mDot, 0.0), 48.0) * 0.16 + pow(max(mDot, 0.0), 650.0) * 0.55;
+                float mHalo = pow(max(mDot, 0.0), 48.0) * 0.024 + pow(max(mDot, 0.0), 650.0) * 0.12;
                 sky += vec3(0.76, 0.85, 1.0) * mHalo * (0.35 + 0.65 * nightVis);
 
                 // Angular radius ~1.65 deg for unmistakable naked-eye optical presence
@@ -318,7 +318,7 @@ object VortexAndSkyShaders {
                         float phaseLit = smoothstep(-0.08, 0.18, dot(surfNorm, normalize(uSunDir)));
                         float earthshine = 0.065 * nightVis;
                         vec3 moonCol = moonAlb * (phaseLit * 2.15 + earthshine);
-                        float edge = smoothstep(1.0, 0.92, sqrt(r2));
+                        float edge = 1.0 - smoothstep(0.94, 1.0, sqrt(r2));
                         sky = mix(sky, moonCol, edge);
                     }
                 }
@@ -330,10 +330,10 @@ object VortexAndSkyShaders {
                 float weight = uPlanetDirs[i].w;
                 if (weight > 0.01 && pDir.y > 0.0) {
                     float d = acos(clamp(dot(rd, normalize(pDir)), -1.0, 1.0));
-                    float coreR = 0.0038 * weight;
+                    float coreR = 0.0038 * weight * clamp(uTanFov / 0.55, 0.28, 1.0);
                     if (d < coreR * 9.0) {
                         float core = exp(-pow(d / coreR, 2.0)) * 2.6;
-                        float halo = exp(-d / (coreR * 3.2)) * 0.68;
+                        float halo = exp(-d / (coreR * 2.6)) * 0.21;
                         sky += uPlanetCols[i] * (core + halo) * (0.25 + 0.85 * nightVis);
                     }
                 }
@@ -386,12 +386,19 @@ object VortexAndSkyShaders {
         layout(location = 3) in float aSeed;
         uniform mat4 uMvp;
         uniform float uTime, uPixelRatio, uVisibility, uTwinkle;
+        uniform mat4 uToHorizon;
+        uniform vec3 uOccultingMoon;
         out vec3 vColor;
         out float vAlpha;
         void main() {
             float tw = 1.0 + uTwinkle * (0.26 * sin(uTime * (3.5 + aSeed * 5.0) + aSeed * 62.8));
             vColor = aColor;
             vAlpha = uVisibility * tw;
+            if (dot(uOccultingMoon, uOccultingMoon) > 0.5) {
+                vec3 direction = normalize(mat3(uToHorizon) * aPos);
+                vAlpha *= smoothstep(0.045, 0.105, direction.y);
+                vAlpha *= smoothstep(0.0285, 0.032, length(direction - uOccultingMoon));
+            }
             vec4 clip = uMvp * vec4(aPos, 1.0);
             gl_PointSize = clamp(aSize * uPixelRatio, 1.2, 16.0 * uPixelRatio);
             gl_Position = clip;

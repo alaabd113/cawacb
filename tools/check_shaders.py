@@ -60,6 +60,7 @@ def programs():
             gl.glDeleteShader(shader)
         gl.glLinkProgram(program)
         check(program, "Program", vertex + " + " + fragment, 0x8B82)
+        results[vertex] = program
         results[fragment] = program
     print(f"Linked {len(pairs)} GLES programs")
     return results
@@ -96,9 +97,42 @@ def render(program, spin, steps, disk=0, radius=14.0, latitude=0.0):
     return bytes(pixels)
 
 
+
+def check_sky_occlusion(program):
+    """A star above the horizon shines unless the lunar disk lies in front of it."""
+    gl.glUseProgram(program)
+    loc = lambda name: gl.glGetUniformLocation(program, name.encode())
+    identity = (F * 16)(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1)
+    for name in ("uMvp", "uToHorizon"):
+        gl.glUniformMatrix4fv(loc(name), 1, 0, identity)
+    for name in ("uVisibility", "uPixelRatio", "uHdrScale"):
+        gl.glUniform1f(loc(name), F(1))
+    for i in range(4):
+        gl.glDisableVertexAttribArray(i)
+    gl.glVertexAttrib3f(1, F(1), F(1), F(1))
+    gl.glVertexAttrib1f(2, F(8))
+
+    def visible(y, moon):
+        gl.glClear(0x4000)
+        gl.glUniform3f(loc("uOccultingMoon"), *map(F, moon))
+        gl.glVertexAttrib3f(0, F(0), F(y), F(0))
+        gl.glDrawArrays(0, 0, 1)
+        pixels = (c.c_ubyte * (WIDTH*HEIGHT*4))()
+        gl.glReadPixels(0, 0, WIDTH, HEIGHT, 0x1908, 0x1401, pixels)
+        assert gl.glGetError() == 0
+        return max(pixels[0::4]) > 50
+
+    assert visible(0.5, (1, 0, 0))
+    assert not visible(0.5, (0, 1, 0))
+    assert not visible(-0.5, (1, 0, 0))
+    assert visible(-0.5, (0, 0, 0))  # Space view has no ground plane.
+    print("Sky horizon and lunar occultation checks passed")
+
+
 if __name__ == "__main__":
     egl_init()
-    bh = programs()["BLACK_HOLE_FS"]
+    pairs = programs()
+    bh = pairs["BLACK_HOLE_FS"]
     # Schwarzschild critical impact parameter is 3 sqrt(3) M.
     for radius, latitude in [(14.0, 0.0), (22.0, 0.15), (42.0, 1.3)]:
         angle = math.asin(1.5 * math.sqrt(3) * math.sqrt(1 - 1/radius) / radius)
@@ -117,3 +151,4 @@ if __name__ == "__main__":
                 assert asymmetric[1] - asymmetric[0] > 10
     disk = render(bh, 0.9, 108, 1.32, latitude=0.19)
     assert sum(v > 80 for v in disk[0::4]) > 500
+    check_sky_occlusion(pairs["STARS_VS"])
