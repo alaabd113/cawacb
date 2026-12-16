@@ -19,7 +19,10 @@ enum class PlanetTexKey(val urls: List<String>) {
     EARTH_DAY(listOf("https://www.solarsystemscope.com/textures/download/2k_earth_daymap.jpg", "https://cdn.jsdelivr.net/npm/three-globe@2.25.1/example/img/earth-blue-marble.jpg")),
     EARTH_NIGHT(listOf("https://www.solarsystemscope.com/textures/download/2k_earth_nightmap.jpg", "https://cdn.jsdelivr.net/npm/three-globe@2.25.1/example/img/earth-night.jpg")),
     EARTH_WATER(listOf("https://cdn.jsdelivr.net/npm/three-globe@2.25.1/example/img/earth-water.png")),
-    EARTH_CLOUD(listOf("https://www.solarsystemscope.com/textures/download/2k_earth_clouds.jpg")),
+    EARTH_CLOUD(listOf(
+        "https://www.solarsystemscope.com/textures/download/2k_earth_clouds.jpg",
+        "https://cdn.jsdelivr.net/gh/jeromeetienne/threex.planets@master/images/earthcloudmap.jpg"
+    )),
     MOON_MAP(listOf(
         "https://www.solarsystemscope.com/textures/download/2k_moon.jpg",
         "https://cdn.jsdelivr.net/gh/jeromeetienne/threex.planets@master/images/moonmap1k.jpg",

@@ -41,6 +41,10 @@ enum class CelestialBodyId {
     SUN, MERCURY, VENUS, EARTH, MOON, MARS, JUPITER, SATURN, URANUS, NEPTUNE
 }
 
+/** Display floor keeps small bodies visible in the orbital-distance mode. */
+val PlanetSpec.orbitalScaleRadius: Float
+    get() = (radiusKm / AstrophysicsEngine.AU_KM * AstrophysicsEngine.SCENE_AU).toFloat().coerceAtLeast(0.08f)
+
 object SolarCatalog {
     val planets: List<PlanetSpec> = listOf(
         PlanetSpec(

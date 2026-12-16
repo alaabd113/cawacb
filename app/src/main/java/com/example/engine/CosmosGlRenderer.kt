@@ -17,6 +17,7 @@ import com.example.domain.RenderQuality
 import com.example.domain.SolarCatalog
 import com.example.domain.TimeSpeeds
 import com.example.domain.Vec3
+import com.example.domain.orbitalScaleRadius
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
 import kotlin.math.PI
@@ -249,10 +250,27 @@ class CosmosGlRenderer(
             }
             CosmosMode.SPACE -> {
                 val spec = SolarCatalog.byId.getValue(uiState.selectedBody)
-                val minR = (spec.visualRadius * uiState.studio.planetScale * 1.12f).coerceAtLeast(0.8f)
+                val radius = if (uiState.settings.trueScale) {
+                    spec.orbitalScaleRadius
+                } else spec.visualRadius * uiState.studio.planetScale
+                val minR = max(radius * 1.12f, radius + 0.12f)
                 targetRadius = (targetRadius * inv).coerceIn(minR, 2400f)
             }
         }
+    }
+
+    private fun framePlanet(st: CosmosUiState): Float {
+        val spec = SolarCatalog.byId.getValue(st.selectedBody)
+        val radius = if (st.settings.trueScale) {
+            spec.orbitalScaleRadius
+        } else spec.visualRadius * st.studio.planetScale
+        val extent = if (st.studio.ringIntensity <= 0.02f) 1f else when (spec.id) {
+            CelestialBodyId.SATURN -> 2.327f
+            CelestialBodyId.URANUS -> 2.04f
+            else -> 1f
+        }
+        val lens = if (st.cinemaMode) st.cinemaFovDeg else 48
+        return framingDistance(radius * extent, viewportW, viewportH, lens).coerceAtLeast(radius + 0.12f)
     }
 
     fun onDoubleTap() {
@@ -261,7 +279,7 @@ class CosmosGlRenderer(
         skyVelAz = 0f; skyVelAlt = 0f
         when (uiState.mode) {
             CosmosMode.BLACK_HOLE -> {
-                bhTargetTheta = 0.38f; bhTargetPhi = 1.38f; bhTargetRadius = 13.5f
+                bhTargetTheta = 0.38f; bhTargetPhi = 1.42f; bhTargetRadius = blackHoleFramingRadius()
             }
             CosmosMode.GALAXY -> {
                 targetTheta = 0.65f; targetPhi = 0.90f; targetRadius = 128f
@@ -273,8 +291,7 @@ class CosmosGlRenderer(
                 targetTheta = 0.62f; targetPhi = 1.16f; targetRadius = 335f
             }
             CosmosMode.SPACE -> {
-                val spec = SolarCatalog.byId.getValue(uiState.selectedBody)
-                targetRadius = (spec.visualRadius * uiState.studio.planetScale * 3.35f).coerceAtLeast(2.4f)
+                targetRadius = framePlanet(uiState)
                 targetPhi = 1.24f
                 targetTheta = computeSunlitHeroTheta(uiState.selectedBody, renderEpochMs)
             }
@@ -433,6 +450,10 @@ class CosmosGlRenderer(
 
         if (!initialCameraAligned) {
             initialCameraAligned = true
+            if (st.mode == CosmosMode.SPACE) {
+                targetRadius = framePlanet(st)
+                orbitRadius = targetRadius
+            }
             val heroTheta = computeSunlitHeroTheta(st.selectedBody, renderEpochMs)
             orbitTheta = heroTheta
             targetTheta = heroTheta
@@ -523,6 +544,7 @@ class CosmosGlRenderer(
     private fun handleModeAndTargetChanges(st: CosmosUiState) {
         if (st.settings.trueScale != lastTrueScale) {
             lastTrueScale = st.settings.trueScale
+            if (st.mode == CosmosMode.SPACE) targetRadius = framePlanet(st)
             helicalTrailCache.invalidate()
             rebuildStaticOrbits(renderEpochMs.toLong(), st.settings.trueScale)
         }
@@ -544,13 +566,12 @@ class CosmosGlRenderer(
                     targetTheta = 0.62f; targetPhi = 1.16f; targetRadius = 335f
                 }
                 CosmosMode.BLACK_HOLE -> {
-                    bhTargetTheta = 0.36f; bhTargetPhi = 1.38f; bhTargetRadius = 13.8f
+                    bhTargetTheta = 0.36f; bhTargetPhi = 1.42f; bhTargetRadius = blackHoleFramingRadius()
                     bhShipClockSec = 0.0
                     bhEarthClockSec = 0.0
                 }
                 CosmosMode.SPACE -> {
-                    val spec = SolarCatalog.byId.getValue(st.selectedBody)
-                    targetRadius = (spec.visualRadius * st.studio.planetScale * 3.35f).coerceAtLeast(2.5f)
+                    targetRadius = framePlanet(st)
                     targetPhi = 1.24f
                     targetTheta = computeSunlitHeroTheta(st.selectedBody, renderEpochMs)
                 }
@@ -574,8 +595,7 @@ class CosmosGlRenderer(
             orbitVelTheta = 0f; orbitVelPhi = 0f
             lastBody = st.selectedBody
             if (st.mode == CosmosMode.SPACE) {
-                val spec = SolarCatalog.byId.getValue(st.selectedBody)
-                targetRadius = (spec.visualRadius * st.studio.planetScale * 3.35f).coerceAtLeast(2.5f)
+                targetRadius = framePlanet(st)
                 targetPhi = 1.24f
                 targetTheta = computeSunlitHeroTheta(st.selectedBody, renderEpochMs)
             }
@@ -747,7 +767,7 @@ class CosmosGlRenderer(
         for (spec in SolarCatalog.planets) {
             val pos = bodyWorldPositions.getValue(spec.id)
             val baseR = if (trueScale) {
-                (spec.radiusKm / AstrophysicsEngine.AU_KM * AstrophysicsEngine.SCENE_AU).toFloat().coerceAtLeast(0.08f)
+                spec.orbitalScaleRadius
             } else {
                 val boost = if (spec.id == CelestialBodyId.SUN) {
                     1f + helicalZoomFactor * 0.65f
@@ -1451,6 +1471,10 @@ class CosmosGlRenderer(
     // =========================================================================
     // MODE 5: KERR BLACK HOLE VOLUMETRIC GEODESIC RAY-MARCHING LAB
     // =========================================================================
+    // Keep the lensed disk in frame on tall displays as well as in landscape.
+    private fun blackHoleFramingRadius(): Float =
+        (16f * viewportH / viewportW).coerceIn(16f, 22f)
+
     private fun renderBlackHoleMode(st: CosmosUiState, dt: Float, labels: MutableList<ProjectedLabel>) {
         val hdrScale = hdrPipeline.hdrEncodeScale
         val bh = st.blackHole
@@ -1522,7 +1546,7 @@ class CosmosGlRenderer(
         Matrix.setLookAtM(viewM, 0, camX, camY, camZ, 0f, 0f, 0f, 0f, 1f, 0f)
         Matrix.multiplyMM(vpM, 0, projM, 0, viewM, 0)
 
-        if (bh.showS2Star) {
+        if (bh.showS2Star && !st.cinemaMode) {
             val segs = 130
             for (i in 0..segs) {
                 val f = i.toFloat() / segs

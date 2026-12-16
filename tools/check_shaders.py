@@ -100,19 +100,20 @@ if __name__ == "__main__":
     egl_init()
     bh = programs()["BLACK_HOLE_FS"]
     # Schwarzschild critical impact parameter is 3 sqrt(3) M.
-    angle = math.asin(1.5 * math.sqrt(3) * math.sqrt(1 - 1/14) / 14)
-    expected = 0.5 * HEIGHT * math.tan(angle) / math.tan(math.radians(26))
-    for steps in (46, 68, 108):
-        for spin in (0.0, 0.9):
-            frame = render(bh, spin, steps)
+    for radius, latitude in [(14.0, 0.0), (22.0, 0.15), (42.0, 1.3)]:
+        angle = math.asin(1.5 * math.sqrt(3) * math.sqrt(1 - 1/radius) / radius)
+        expected = 0.5 * HEIGHT * math.tan(angle) / math.tan(math.radians(26))
+        for steps in (46, 68, 108):
+            frame = render(bh, 0.0, steps, radius=radius, latitude=latitude)
             center = ((HEIGHT//2)*WIDTH + WIDTH//2)*4
             def lit(i):
                 return any(frame[center+4*i:center+4*i+3])
             edges = [next(i for i in range(100) if lit(sign*i)) for sign in (-1, 1)]
-            print(f"steps={steps} spin={spin} shadow radii {edges}, Schwarzschild reference {expected:.2f}")
-            if spin == 0:
-                assert all(abs(x - expected) < 2 for x in edges)
-            else:
-                assert abs(edges[0] - edges[1]) > 10
+            print(f"steps={steps} radius={radius} shadow radii {edges}, reference {expected:.2f}")
+            assert all(abs(x - expected) < 2 for x in edges)
+            if radius == 14:
+                frame = render(bh, 0.9, steps)
+                asymmetric = [next(i for i in range(100) if lit(sign*i)) for sign in (-1, 1)]
+                assert asymmetric[1] - asymmetric[0] > 10
     disk = render(bh, 0.9, 108, 1.32, latitude=0.19)
     assert sum(v > 80 for v in disk[0::4]) > 500
