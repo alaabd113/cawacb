@@ -19,7 +19,7 @@
 
 #### Close-up maps
 
-In **الإعدادات → فائقة**, enable **خرائط 8K عند التقريب** and zoom within 3.5 body radii of the selected Earth, Moon, Mercury, Mars, Jupiter or Saturn in Space mode. The optional download uses any network, including cellular. The whole compressed JPEG (up to 24 MiB per map) is cached in Android's evictable cache. Only a camera-facing region up to 2048 × 2048 is decoded for detail. The base image stays underneath for edge blending and offline fallback. See [map credits](ATTRIBUTION.md).
+In **الإعدادات → فائقة**, enable **خرائط 8K عند التقريب** and pause or set 1× speed, then zoom within 3.5 body radii of the selected Earth, Moon, Mercury, Mars, Jupiter or Saturn in Space mode. The optional download uses any network, including cellular. The whole compressed JPEG (up to 24 MiB per map) is cached in Android's evictable cache. Only a camera-facing region up to 2048 × 2048 is decoded for detail. The base image stays underneath for edge blending and offline fallback. See [map credits](ATTRIBUTION.md).
 
 The detail path requires a hardware renderer, a GL texture limit of at least 2048 and a JVM heap limit of at least 256 MiB. The quality badge counts base uploads. 8K describes the source map width. The internal framebuffer adapts to load, up to 2560 pixels on its longest edge in Ultra Space mode on eligible devices.
 
@@ -44,7 +44,7 @@ At lens strength 1.0 the shader integrates the [Kerr null potentials](https://ar
 - **Linear HDR Range Scaling Bloom:** Works cleanly on both `RGBA16F` hardware GPUs and `RGBA8` emulated/virtualized GPUs with scaled radiance on RGBA8.
 - **Adaptive Resolution Governor:** Dynamically tunes internal render scale and shader step budgets on software GPUs to prevent EGL fence stalls.
 - **8D Spatial Audio Engine:** Synthesized procedural ambient soundscape reacting to camera yaw and black hole proximity.
-- **Cinema Mode & High-Res Snapshot Capture.**
+- **Cinema Mode** includes a thirds grid and a clean surface capture button. In Space mode, pause time and orbit the planet. Cycle the vertical field of view (48°, 30°, 65°) in Space and the black hole lab. The 8K indicator appears only when the requested detail tile is on the GPU. PNG resolution follows the surface size.
 
 ---
 

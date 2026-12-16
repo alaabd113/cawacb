@@ -148,6 +148,9 @@ class CosmosGlRenderer(
     private var lastTrueScale: Boolean = false
     private var lastFrameNs = System.nanoTime()
     private var elapsedSec = 0f
+    private var surfaceTime = 0f
+    private var cinemaFov = 48f
+    private var orbitDrift = 0f
     private var visualSpinAngle = 0.0
     private var helicalRefEpoch: Double = System.currentTimeMillis().toDouble()
     private var lastOrbitRebuildEpoch = 0L
@@ -466,7 +469,16 @@ class CosmosGlRenderer(
             skyVelAlt *= coastDecay
         }
 
-        visualSpinAngle += dt.toDouble() * st.studio.visualSpin.toDouble() * 1.4
+        if (st.isPlaying) {
+            visualSpinAngle += dt.toDouble() * st.studio.visualSpin.toDouble() * 1.4
+            surfaceTime += dt
+        }
+        val desiredFov = if (st.cinemaMode) st.cinemaFovDeg.toFloat()
+            else if (st.mode == CosmosMode.BLACK_HOLE) 52f else 48f
+        cinemaFov += (desiredFov - cinemaFov) * (1f - exp(-8f * dt))
+        val orbiting = st.cinemaMode && st.cinemaOrbit && st.mode == CosmosMode.SPACE
+        orbitDrift += ((if (orbiting) 0.09f else 0f) - orbitDrift) * (1f - exp(-3.2f * dt))
+        if (st.mode == CosmosMode.SPACE) targetTheta += orbitDrift * dt
 
         hdrPipeline.beginScenePass()
 
@@ -494,7 +506,12 @@ class CosmosGlRenderer(
 
         val doBloom = st.settings.hdrBloom && st.settings.quality.bloomEnabled && emaFrameMs < 88f
         val blurIters = if (isSoftwareGpu || emaFrameMs > 38f) 1 else 2
-        hdrPipeline.finishAndPresent(doBloom, st.settings.exposure, elapsedSec, blurIters)
+        val exposureMultiplier = if (!st.cinemaMode) 1f else when (st.cinemaExposure) {
+            1 -> 1.414214f
+            -1 -> 0.707107f
+            else -> 1f
+        }
+        hdrPipeline.finishAndPresent(doBloom, st.settings.exposure * exposureMultiplier, elapsedSec, blurIters)
 
         if (frameStartNs - lastTelemetryEmitNs > 60_000_000L) {
             lastTelemetryEmitNs = frameStartNs
@@ -646,7 +663,7 @@ class CosmosGlRenderer(
         val camPos = Vec3(camX, camY, camZ)
 
         val aspect = viewportW.toFloat() / viewportH.toFloat()
-        val fovDeg = if (helical) 52f else 48f
+        val fovDeg = if (helical) 52f else cinemaFov
         val tanHalfFov = kotlin.math.tan(fovDeg * 0.5 * PI / 180.0).toFloat()
         Matrix.perspectiveM(projM, 0, fovDeg, aspect, 0.08f, 45_000f)
         Matrix.setLookAtM(viewM, 0, camX, camY, camZ, camTarget.x, camTarget.y, camTarget.z, 0f, 1f, 0f)
@@ -757,7 +774,9 @@ class CosmosGlRenderer(
             val camDistRadii = (camPos - pos).length() / max(baseR, 0.01f)
             if (st.mode == CosmosMode.SPACE && spec.id == st.selectedBody) {
                 val key = surfaceMap(spec.id)
-                val closeUp = allowDetail && st.settings.detailMaps && !helical &&
+                // Skip detail downloads when rotation sweeps a tile away in a few frames.
+                val stable = !st.isPlaying || st.speedIndex <= 1
+                val closeUp = stable && allowDetail && st.settings.detailMaps && !helical &&
                     st.settings.quality == RenderQuality.ULTRA_8K && camDistRadii < 3.5f
                 if (closeUp && key != null && key.detailUrl != null && texMix(key) > 0.9f) {
                     val n = camLocal.normalized()
@@ -775,7 +794,7 @@ class CosmosGlRenderer(
                 sunProg.use()
                 sunProg.setMat4("uMvp", mvpM)
                 sunProg.setVec3("uCamLocal", camLocal.x, camLocal.y, camLocal.z)
-                sunProg.setFloat("uTime", elapsedSec)
+                sunProg.setFloat("uTime", surfaceTime)
                 sunProg.setFloat("uSunBoost", st.studio.sunIntensity)
                 sunProg.setFloat("uHdrScale", hdrScale)
                 sphereMesh.draw()
@@ -791,7 +810,7 @@ class CosmosGlRenderer(
                 coronaProg.setVec3("uUp", camUp.x, camUp.y, camUp.z)
                 coronaProg.setVec3("uCenter", pos.x, pos.y, pos.z)
                 coronaProg.setFloat("uSize", baseR * (if (helical) 6.2f else 5.4f))
-                coronaProg.setFloat("uTime", elapsedSec)
+                coronaProg.setFloat("uTime", surfaceTime)
                 coronaProg.setFloat("uSunBoost", st.studio.sunIntensity)
                 coronaProg.setFloat("uHdrScale", hdrScale)
                 quadMesh.draw()
@@ -808,7 +827,7 @@ class CosmosGlRenderer(
                 planetProg.setMat4("uMvp", mvpM)
                 planetProg.setVec3("uSunDir", sunDirLocal.x, sunDirLocal.y, sunDirLocal.z)
                 planetProg.setVec3("uCamLocal", camLocal.x, camLocal.y, camLocal.z)
-                planetProg.setFloat("uTime", elapsedSec)
+                planetProg.setFloat("uTime", surfaceTime)
                 planetProg.setFloat("uIrr", 1.15f)
                 planetProg.setFloat("uDetail", detailFade)
                 planetProg.setFloat("uRelief", st.studio.reliefDepth)
@@ -816,7 +835,7 @@ class CosmosGlRenderer(
                 planetProg.setFloat("uSunBoost", st.studio.sunIntensity)
                 planetProg.setFloat("uCloudBoost", st.studio.cloudDensity)
                 planetProg.setFloat("uAurora", if (st.settings.auroras) 1f else 0f)
-                planetProg.setFloat("uCloudDrift", (elapsedSec * 0.0022f) % 1f)
+                planetProg.setFloat("uCloudDrift", (surfaceTime * 0.0022f) % 1f)
                 planetProg.setFloat("uHdrScale", hdrScale)
 
                 bindPlanetUniforms(spec.id)
@@ -837,8 +856,8 @@ class CosmosGlRenderer(
                     cloudProg.setVec3("uSunDir", sunDirLocal.x, sunDirLocal.y, sunDirLocal.z)
                     cloudProg.setVec3("uCamLocal", camLocal.x, camLocal.y, camLocal.z)
                     cloudProg.setFloat("uIrr", 1.15f)
-                    cloudProg.setFloat("uDrift", (elapsedSec * 0.0022f) % 1f)
-                    cloudProg.setFloat("uTime", elapsedSec)
+                    cloudProg.setFloat("uDrift", (surfaceTime * 0.0022f) % 1f)
+                    cloudProg.setFloat("uTime", surfaceTime)
                     cloudProg.setFloat("uCloudBoost", st.studio.cloudDensity)
                     cloudProg.setFloat("uHdrScale", hdrScale)
                     sphereMesh.draw()
@@ -1466,7 +1485,7 @@ class CosmosGlRenderer(
         val up = cross(right, fwd).normalized()
 
         val aspect = viewportW.toFloat() / viewportH.toFloat()
-        val fovDeg = 52f
+        val fovDeg = cinemaFov
         val tanHalfFov = kotlin.math.tan(fovDeg * 0.5 * PI / 180.0).toFloat()
 
         s2Phase += dt * 0.36

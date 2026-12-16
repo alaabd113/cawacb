@@ -25,6 +25,7 @@ internal class PlanetTextureSession(private val edge: Int) {
     private var tileId = 0
     private var tileFade = 0f
     val loaded = MutableStateFlow(0)
+    val detailReady = MutableStateFlow(false)
 
     suspend fun stream(loader: PlanetTextureLoader) = coroutineScope {
         // Backpressure also applies while GLSurfaceView is paused.
@@ -50,6 +51,7 @@ internal class PlanetTextureSession(private val edge: Int) {
     // Everything below is called exclusively on the GL thread.
     fun request(tile: DetailTile?) {
         requested.value = tile
+        detailReady.value = tile != null && tile == active && tileFade >= 0.95f
         if (active != null && active?.key != tile?.key) {
             GLES30.glDeleteTextures(1, intArrayOf(tileId), 0)
             tileId = 0

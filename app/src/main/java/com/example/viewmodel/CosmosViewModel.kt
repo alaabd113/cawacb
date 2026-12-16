@@ -252,7 +252,26 @@ class CosmosViewModel(
     }
 
     fun toggleCinemaMode() {
-        _uiState.update { it.copy(cinemaMode = !it.cinemaMode, activeDrawer = ActiveDrawer.NONE) }
+        _uiState.update { it.copy(cinemaMode = !it.cinemaMode, cinemaOrbit = false, activeDrawer = ActiveDrawer.NONE) }
+    }
+
+    fun cycleCinemaLens() {
+        _uiState.update { state ->
+            val next = when (state.cinemaFovDeg) {
+                48 -> 30
+                30 -> 65
+                else -> 48
+            }
+            state.copy(cinemaFovDeg = next)
+        }
+    }
+
+    fun cycleCinemaExposure() {
+        _uiState.update { it.copy(cinemaExposure = if (it.cinemaExposure == 1) -1 else it.cinemaExposure + 1) }
+    }
+
+    fun toggleCinemaOrbit() {
+        _uiState.update { it.copy(cinemaOrbit = !it.cinemaOrbit) }
     }
 
     fun toggleInfoExpanded() {

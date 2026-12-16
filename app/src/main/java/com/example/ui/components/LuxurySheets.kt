@@ -452,7 +452,7 @@ private fun SettingsSheetContent(
         onCheckedChange = { enabled -> onUpdate { it.copy(detailMaps = enabled) } }
     )
     Text(
-        text = "تعمل بالجودة الفائقة على الأجهزة المدعومة. تنزيل حتى 24 ميغابايت لكل خريطة، بما فيها عبر بيانات الهاتف.",
+        text = "اختر الجودة الفائقة، أوقف الزمن أو اختر 1× ثم قرّب الكاميرا. حتى 24 ميغابايت للخريطة عبر أي شبكة على الأجهزة المدعومة.",
         style = MaterialTheme.typography.bodySmall,
         color = NebulaSlate
     )
@@ -474,7 +474,7 @@ private fun SettingsSheetContent(
     LuxuryToggleRow("المدارات والمسارات المضيئة", checked = settings.orbits, onCheckedChange = { c -> onUpdate { it.copy(orbits = c) } })
     LuxuryToggleRow("التسميات الفلكية الحية", checked = settings.labels, onCheckedChange = { c -> onUpdate { it.copy(labels = c) } })
     LuxuryToggleRow("خطوط الأبراج السماوية", checked = settings.constellations, onCheckedChange = { c -> onUpdate { it.copy(constellations = c) } })
-    LuxuryToggleRow("مقياس مسافات حقيقي 1:1", checked = settings.trueScale, onCheckedChange = { c -> onUpdate { it.copy(trueScale = c) } })
+    LuxuryToggleRow("مسافات مدارية حقيقية مع حد أدنى لحجم الأجرام", checked = settings.trueScale, onCheckedChange = { c -> onUpdate { it.copy(trueScale = c) } })
     LuxuryToggleRow("توهّج HDR السينمائي (Bloom)", checked = settings.hdrBloom, onCheckedChange = { c -> onUpdate { it.copy(hdrBloom = c) } })
 
     LuxurySectionHeader("الحقوق والمصادر")

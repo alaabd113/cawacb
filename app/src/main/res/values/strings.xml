@@ -9,7 +9,7 @@
     <string name="mode_blackhole">الثقب الأسود</string>
     <string name="action_audio_8d">صوت 8D</string>
     <string name="action_audio_8d_active">8D نشط</string>
-    <string name="action_snapshot">لقطة فائقة الدقة</string>
+    <string name="action_snapshot">حفظ لقطة للمشهد</string>
     <string name="action_cinema">وضع السينما</string>
     <string name="action_exit_cinema">إظهار الواجهة</string>
     <string name="action_studio">استوديو الكواكب</string>
@@ -32,7 +32,7 @@
     <string name="sheet_places_title">الموقع الجغرافي والوجهات</string>
     <string name="sheet_bh_title">فيزياء الثقب الأسود (Kerr GR)</string>
     <string name="sheet_settings_title">الإعدادات والفيزياء والجودة</string>
-    <string name="toast_snapshot_saved">تم حفظ اللقطة الفضائية عالية الدقة في المعرض</string>
+    <string name="toast_snapshot_saved">تم حفظ اللقطة بصيغة PNG</string>
     <string name="toast_snapshot_failed">تعذّر حفظ اللقطة الفضائية</string>
     <string name="toast_audio_active">الصوت المكاني 8D (HRTF) نشط — يُنصح بالسماعات</string>
     <string name="toast_audio_muted">تم إيقاف الصوت المكاني 8D</string>

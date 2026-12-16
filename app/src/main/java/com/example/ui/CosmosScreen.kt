@@ -8,24 +8,18 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Visibility
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -59,6 +53,7 @@ import com.example.engine.CosmosGlRenderer
 import com.example.engine.CosmosGlSurfaceView
 import com.example.sensors.SkyGyroscopeController
 import com.example.ui.components.BlackHoleLabHudCard
+import com.example.ui.components.CinemaControls
 import com.example.ui.components.BottomControlDock
 import com.example.ui.components.EarthSkyHudCard
 import com.example.ui.components.HelicalVortexHudCard
@@ -89,11 +84,27 @@ fun CosmosScreen(
 
     var glSurfaceRef by remember { mutableStateOf<CosmosGlSurfaceView?>(null) }
 
+    var saving by remember { mutableStateOf(false) }
+
+    fun captureScene() {
+        if (saving) return
+        val surface = glSurfaceRef ?: return
+        saving = true
+        SnapshotSaver.captureAndSave(context, surface) { ok ->
+            saving = false
+            val message = if (ok) R.string.toast_snapshot_saved else R.string.toast_snapshot_failed
+            viewModel.showToast(context.getString(message))
+        }
+    }
+
     val renderer = remember {
         CosmosGlRenderer { bhTelemetry, projectedLabels, yawRad, skyAz, skyAlt ->
             viewModel.onRendererTelemetry(bhTelemetry, projectedLabels, yawRad, skyAz, skyAlt)
         }
     }
+
+    val textureSession by renderer.textureSession.collectAsStateWithLifecycle()
+    val detailReady = textureSession?.detailReady?.collectAsStateWithLifecycle()?.value == true
 
     val gyroController = remember(context) {
         SkyGyroscopeController(context) { az, alt ->
@@ -187,20 +198,7 @@ fun CosmosScreen(
                         isCompactWidth = isCompactWidth,
                         onSelectMode = viewModel::selectMode,
                         onToggleAudio8D = viewModel::toggleAudio8D,
-                        onTakeSnapshot = {
-                            val sv = glSurfaceRef
-                            if (sv != null) {
-                                SnapshotSaver.captureAndSave(context, sv) { ok ->
-                                    viewModel.showToast(
-                                        context.getString(
-                                            if (ok) R.string.toast_snapshot_saved else R.string.toast_snapshot_failed
-                                        )
-                                    )
-                                }
-                            } else {
-                                viewModel.showToast(context.getString(R.string.toast_snapshot_failed))
-                            }
-                        },
+                        onTakeSnapshot = ::captureScene,
                         onToggleCinema = viewModel::toggleCinemaMode
                     )
                 }
@@ -315,35 +313,18 @@ fun CosmosScreen(
                 modifier = Modifier.align(if (isWideScreen) Alignment.BottomStart else Alignment.BottomCenter)
             )
 
-            // Layer 7: Cinema Mode Exit Floating Pill
-            AnimatedVisibility(
-                visible = state.cinemaMode,
-                enter = fadeIn(),
-                exit = fadeOut(),
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .statusBarsPadding()
-                    .padding(14.dp)
-            ) {
-                Row(
-                    modifier = Modifier
-                        .testTag("exit_cinema_button")
-                        .defaultMinSize(minHeight = 44.dp)
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(ObsidianSheet)
-                        .border(0.9.dp, HairlineGold, RoundedCornerShape(999.dp))
-                        .clickable { viewModel.toggleCinemaMode() }
-                        .padding(horizontal = 16.dp, vertical = 9.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(Icons.Rounded.Visibility, contentDescription = null, tint = ChampagneGold, modifier = Modifier.size(17.dp))
-                    Spacer(Modifier.width(7.dp))
-                    Text(
-                        text = stringResource(R.string.action_exit_cinema),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = ChampagneGold
-                    )
-                }
+            AnimatedVisibility(visible = state.cinemaMode, enter = fadeIn(), exit = fadeOut()) {
+                CinemaControls(
+                    state = state,
+                    detailReady = detailReady,
+                    saving = saving,
+                    onCapture = ::captureScene,
+                    onPlay = viewModel::togglePlay,
+                    onLens = viewModel::cycleCinemaLens,
+                    onOrbit = viewModel::toggleCinemaOrbit,
+                    onExposure = viewModel::cycleCinemaExposure,
+                    onExit = viewModel::toggleCinemaMode
+                )
             }
 
             // Layer 8: Luxury Champagne Toast Notification
