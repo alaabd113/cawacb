@@ -434,9 +434,9 @@ fun BlackHoleLabHudCard(
 
             TelemetryRow("البعد النسبي", String.format(Locale.US, "%.2f r_s", state.bhTelemetry.distanceRs), AstralCyanSoft)
             TelemetryRow("سريان الزمن", String.format(Locale.US, "%.1f%%", state.bhTelemetry.timeDilationPercent), ChampagneGold)
-            TelemetryRow("سرعة الإفلات", String.format(Locale.US, "%.3f c", state.bhTelemetry.escapeVelocityC), AccretionAmber)
+            TelemetryRow("الإفلات الشعاعي", String.format(Locale.US, "%.3f c", state.bhTelemetry.escapeVelocityC), AccretionAmber)
 
-            // Live Dual Relativistic Clocks (Spacecraft Proper Time vs Distant Earth Coordinate Time)
+            // Live Dual Relativistic Clocks (local ZAMO vs distant observer)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -447,7 +447,7 @@ fun BlackHoleLabHudCard(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Column {
-                    Text("ساعة المركبة", style = MaterialTheme.typography.labelSmall, color = NebulaSlate)
+                    Text("الراصد المحلي", style = MaterialTheme.typography.labelSmall, color = NebulaSlate)
                     Text(
                         text = com.example.domain.AstrophysicsEngine.formatMissionClock(state.bhTelemetry.shipClockSec),
                         fontFamily = JetBrainsMonoFontFamily,
@@ -457,7 +457,7 @@ fun BlackHoleLabHudCard(
                     )
                 }
                 Column(horizontalAlignment = Alignment.End) {
-                    Text("ساعة الأرض", style = MaterialTheme.typography.labelSmall, color = NebulaSlate)
+                    Text("الراصد البعيد", style = MaterialTheme.typography.labelSmall, color = NebulaSlate)
                     Text(
                         text = com.example.domain.AstrophysicsEngine.formatMissionClock(state.bhTelemetry.earthClockSec),
                         fontFamily = JetBrainsMonoFontFamily,

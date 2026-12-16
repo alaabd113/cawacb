@@ -1434,10 +1434,12 @@ class CosmosGlRenderer(
         val dampK = 1f - exp(-7.0f * dt)
         bhTheta += (bhTargetTheta - bhTheta) * dampK
         bhPhi += (bhTargetPhi - bhPhi) * dampK
-        bhRadius += (bhTargetRadius - bhRadius) * dampK
+        // Reducing spin can move the horizon out past the previous camera position.
+        bhTargetRadius = max(bhTargetRadius, evR * 1.12f)
+        bhRadius = max(bhRadius + (bhTargetRadius - bhRadius) * dampK, evR * 1.12f)
 
-        // Advance live Dual Relativistic Clocks (Earth coordinate time vs Spacecraft proper time dτ)
-        val dilationRatio = AstrophysicsEngine.kerrTimeDilationPercent(bhRadius.toDouble(), bh.spinA.toDouble()) / 100.0
+        // Accumulate local ZAMO time along the camera path and distant coordinate time.
+        val dilationRatio = AstrophysicsEngine.kerrTimeDilationPercent(bhRadius.toDouble(), bh.spinA.toDouble(), bhPhi.toDouble()) / 100.0
         bhEarthClockSec += dt.toDouble()
         bhShipClockSec += dt.toDouble() * dilationRatio
 
@@ -1456,7 +1458,7 @@ class CosmosGlRenderer(
         val s2Pos = AstrophysicsEngine.s2StarPosition(s2Phase)
 
         // 1. Fullscreen Kerr Geodesic Ray-Marcher with Volumetric Accretion Torus & Linear HDR Scaling
-        val maxSteps = if (isSoftwareGpu) min(st.settings.quality.bhMaxSteps, 46) else min(st.settings.quality.bhMaxSteps, 84)
+        val maxSteps = if (isSoftwareGpu) min(st.settings.quality.bhMaxSteps, 46) else st.settings.quality.bhMaxSteps
         GLES30.glDisable(GLES30.GL_DEPTH_TEST)
         GLES30.glDisable(GLES30.GL_BLEND)
         GLES30.glDisable(GLES30.GL_CULL_FACE)
@@ -1468,7 +1470,7 @@ class CosmosGlRenderer(
         bhProg.setVec3("uCamFwd", fwd.x, fwd.y, fwd.z)
         bhProg.setVec3("uCamRight", right.x, right.y, right.z)
         bhProg.setVec3("uCamUp", up.x, up.y, up.z)
-        bhProg.setFloat("uSpin", bh.spinA)
+        bhProg.setFloat("uSpin", bh.spinA.coerceIn(0f, 0.998f))
         bhProg.setFloat("uEv", evR)
         bhProg.setFloat("uIsco", iscoR)
         bhProg.setFloat("uAccretion", bh.accretionTemp)
@@ -1537,8 +1539,8 @@ class CosmosGlRenderer(
         val r = bhRadius.toDouble()
         return BlackHoleTelemetry(
             distanceRs = r,
-            timeDilationPercent = AstrophysicsEngine.kerrTimeDilationPercent(r, spin),
-            escapeVelocityC = AstrophysicsEngine.kerrEscapeVelocityC(r, spin),
+            timeDilationPercent = AstrophysicsEngine.kerrTimeDilationPercent(r, spin, bhPhi.toDouble()),
+            escapeVelocityC = AstrophysicsEngine.kerrEscapeVelocityC(r, spin, bhPhi.toDouble()),
             eventHorizonRs = AstrophysicsEngine.kerrEventHorizon(spin),
             iscoRs = AstrophysicsEngine.kerrIsco(spin),
             shipClockSec = bhShipClockSec,

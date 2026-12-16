@@ -36,7 +36,7 @@ object ShaderPrograms {
         float cratersFast(vec3 p) {
             float a = n3(p);
             float b = n3(p * 2.13 + vec3(4.7, 1.3, 8.2));
-            float ring = exp(-pow((a - 0.54) / 0.09, 2.0)) * 0.42;
+            float ring = exp(-pow(abs((a - 0.54) / 0.09), 2.0)) * 0.42;
             float bowl = smoothstep(0.28, 0.72, a * 0.65 + b * 0.35) * 0.65;
             return bowl + ring;
         }
@@ -53,7 +53,7 @@ object ShaderPrograms {
         }
     """
 
-    // ---- KERR BLACK HOLE VOLUMETRIC GEODESIC RAY-MARCHER (INTERSTELLAR GARGANTUA EDITION) ----
+    // ---- KERR BLACK HOLE VOLUMETRIC GEODESIC RAY-MARCHER ----
     const val BLACK_HOLE_FS = """#version 300 es
         precision highp float;
         uniform float uTime, uTanFov, uAspect, uSpin, uEv, uIsco, uAccretion, uLensing, uDoppler, uJets, uShowS2, uHdrScale;
@@ -109,7 +109,7 @@ object ShaderPrograms {
             }
             float radialMask = smoothstep(inR, uIsco * 1.22, hr)
                 * exp(-max(hr - uIsco * 1.25, 0.0) * 0.22)
-                * smoothstep(17.0, 13.2, hr);
+                * (1.0 - smoothstep(13.2, 17.0, hr));
             float ang = atan(hit.z, hit.x);
             float lr = log(max(hr, 0.35));
             float tf = uTime * 0.95;
@@ -124,10 +124,11 @@ object ShaderPrograms {
 
             // Relativistic orbital velocity + dramatic Gargantua Doppler beaming
             float beta = clamp(sqrt(0.60 / max(hr - 0.30 * uEv, 0.20)), 0.06, 0.76);
-            vec3 tang = normalize(vec3(-hit.z, 0.0, hit.x));
+            vec3 tang = normalize(vec3(hit.z, 0.0, -hit.x));
             float gamma = 1.0 / sqrt(max(1.0 - beta * beta, 0.08));
             float doppler = 1.0 / max(gamma * (1.0 - beta * dot(tang, -normalize(rayDir))), 0.16);
-            float gravShift = sqrt(clamp(1.0 - 0.86 * uEv / hr, 0.09, 1.0));
+            float spinSquared = 0.25*uSpin*uSpin;
+            float gravShift = sqrt(clamp((hr*hr - hr + spinSquared) / (hr*hr + spinSquared + spinSquared/hr), 0.0, 1.0));
             float freqShift = gravShift * mix(1.0, doppler, uDoppler);
 
             float temp = pow(clamp(uIsco * 1.62 / hr, 0.08, 1.95), 0.64) * pow(max(1.0 - sqrt(inR / hr), 0.02), 0.18);
@@ -143,33 +144,71 @@ object ShaderPrograms {
             vec3 v = normalize(uCamFwd + ndc.x * uAspect * uTanFov * uCamRight + ndc.y * uTanFov * uCamUp);
             vec3 p = uCamPos;
             vec3 acc = vec3(0.0);
-            vec3 Lvec = cross(p, v);
-            float h2 = dot(Lvec, Lvec);
+            // Backwards null rays from the locally non-rotating camera, r_s = 2M = 1.
+            // The lens slider is an artistic override. At 1 the potentials are Kerr.
+            const vec3 axis = vec3(0.0, 1.0, 0.0);
+            float r0 = length(p);
+            vec3 n = p / r0;
+            vec3 east = normalize(cross(axis, n));
+            vec3 south = cross(east, n);
+            float a = 0.5 * uSpin * min(uLensing, 1.0);
+            float mass2 = min(uLensing, 1.0);
+            float a2 = a * a;
+            float sigma = r0*r0 + a2*n.y*n.y;
+            float delta = r0*r0 - mass2*r0 + a2;
+            float area = (r0*r0 + a2) * (r0*r0 + a2) - a2*delta*(1.0 - n.y*n.y);
+            vec3 w = south * (sqrt(sigma) * dot(v, south))
+                   + east * (sqrt(area / sigma) * dot(v, east));
+            vec3 J = cross(n, w);
+            float Lz = J.y;
+            float E = -sqrt(sigma * delta / area) + mass2*a*r0*Lz/area;
+            float ae2 = a2 * E * E;
+            float Q = dot(w,w) - Lz*Lz - ae2*n.y*n.y;
+            float K = Q + (Lz-a*E)*(Lz-a*E);
+            // Second derivative of inverse radius in Mino time. No sign tests
+            // at radial turning points. J carries the polar motion through the poles.
+            vec3 radial = vec3(ae2 - Lz*Lz - Q, 1.5*uLensing*K, -2.0*a2*Q);
+            float u = 1.0 / r0;
+            float du = -dot(v,n) * sqrt(sigma*delta) * u*u;
             float tr = 1.0;
-            float minR = 1e6;
             bool captured = false;
+            float angleStep = 7.2 / float(uMaxSteps);
 
-            for (int i = 0; i < 84; i++) {
+            for (int i = 0; i < 108; i++) {
                 if (i >= uMaxSteps) break;
-                float r2 = dot(p, p);
-                float r = sqrt(r2);
-                minR = min(minR, r);
-                if (r <= uEv * 1.01) {
+                float r = 1.0 / u;
+                if (r <= uEv * 1.004) {
                     captured = true;
                     break;
                 }
-                if (r > 64.0 && dot(p, v) > 0.0) break;
+                if (r >= 63.99 && du < 0.0) break;
 
-                float dt = clamp(0.082 * (r - uEv * 0.72), 0.024, 1.75);
-                if (r < 18.0) dt = min(dt, 0.086 + 0.21 * abs(p.y));
+                // Symmetric kick-drift-kick. Limit radial jumps through the emitting gas.
+                float h = min(angleStep / max(length(J), 0.35), 0.24*u / max(abs(du), 1e-5));
+                if (uAccretion > 0.005)
+                    h = min(h, (0.65 + 0.45*abs(p.y) + 0.20*max(r - 14.0, 0.0)) * u*u / max(abs(du), 1e-5));
+                du += 0.5*h*u*(radial.x + u*(radial.y + u*radial.z));
+                float nextU = clamp(u + h*du, 1.0/64.0, 1.0/uEv);
+                float midU = 0.5*(u + nextU);
+                u = nextU;
+                du += 0.5*h*u*(radial.x + u*(radial.y + u*radial.z));
 
-                vec3 gravAcc = -1.5 * uLensing * h2 * p / max(r2 * r2 * r, 1e-4);
-                vec3 frameDrag = cross(vec3(0.0, uSpin * uLensing * 0.58, 0.0), v) / max(r2 * r + 0.15, 0.15);
-                vec3 nv = normalize(v + (gravAcc + frameDrag) * dt);
-                vec3 np = p + 0.5 * (v + nv) * dt;
+                J += 0.5*h*ae2*n.y*cross(n, axis);
+                float speed = max(length(J), 1e-6);
+                n = n*cos(h*speed) + cross(J,n)*(sin(h*speed)/speed);
+                J += 0.5*h*ae2*n.y*cross(n, axis);
+                float drag = h*a*midU*(mass2*E - a*Lz*midU)
+                    / max(1.0 - mass2*midU + a2*midU*midU, 1e-5);
+                mat2 yaw = mat2(cos(drag), -sin(drag), sin(drag), cos(drag));
+                n.xz = yaw*n.xz;
+                J.xz = yaw*J.xz;
+                n = normalize(n);
+                vec3 np = n / u;
+                float dt = max(length(np - p), 1e-6);
+                vec3 nv = (np - p) / dt;
 
                 // Crisp equatorial accretion plane crossing
-                if (p.y * np.y <= 0.0 && uAccretion > 0.005) {
+                if ((p.y < 0.0) != (np.y < 0.0) && uAccretion > 0.005) {
                     float tHit = abs(p.y) / (abs(p.y) + abs(np.y) + 1e-6);
                     vec3 hit = mix(p, np, tHit);
                     vec3 dEm;
@@ -185,10 +224,10 @@ object ShaderPrograms {
                 if (uAccretion > 0.005 && abs(np.y) < 1.15 && r > uIsco * 0.92 && r < 14.0) {
                     float hr = length(np.xz);
                     float thick = 0.16 + 0.055 * max(hr - uIsco, 0.0);
-                    float vy = exp(-pow(np.y / thick, 2.0));
+                    float vy = exp(-pow(abs(np.y / thick), 2.0));
                     if (vy > 0.08) {
                         float radial = smoothstep(uIsco * 0.92, uIsco * 1.4, hr) * exp(-max(hr - uIsco, 0.0) * 0.34);
-                        vec3 tang = normalize(vec3(-np.z, 0.0, np.x));
+                        vec3 tang = vec3(np.z, 0.0, -np.x) / max(hr, 1e-5);
                         float dop = mix(1.0, clamp(1.0 + 0.72 * dot(tang, -nv), 0.38, 1.95), uDoppler);
                         vec3 glowCol = mix(vec3(1.0, 0.44, 0.10), vec3(0.74, 0.90, 1.0), smoothstep(1.05, 1.85, dop));
                         acc += tr * glowCol * vy * radial * dop * uAccretion * dt * 0.38;
@@ -201,7 +240,7 @@ object ShaderPrograms {
                     float jetR = 0.25 * pow(ay + 0.25, 0.58);
                     float cylR = length(np.xz);
                     if (cylR < jetR * 2.4) {
-                        float w = exp(-pow(cylR / jetR, 2.0));
+                        float w = exp(-pow(abs(cylR / jetR), 2.0));
                         float ha = atan(np.z, np.x) * 2.0 - ay * 1.7 + uTime * 4.8;
                         float turb = 0.58 + 0.76 * n3(vec3(cos(ha) * 1.8, ay * 0.85 - uTime * 3.8, sin(ha) * 1.8));
                         vec3 jCol = mix(vec3(0.24, 0.64, 1.0), vec3(0.98, 0.84, 1.0), w);
@@ -224,19 +263,17 @@ object ShaderPrograms {
                 if (tr < 0.02) break;
             }
 
-            // Razor-sharp n=1 & n=2 Einstein Photon Ring hugging the Kerr shadow
-            float critR = max(1.5 * sqrt(max(uLensing, 0.05)), uEv * 1.055);
-            float sharpRing = exp(-pow((minR - critR) / 0.038, 2.0)) * 1.45;
-            float softHalo = exp(-pow((minR - critR) / 0.13, 2.0)) * 0.62;
-            float photonRing = (sharpRing + softHalo) * (captured ? 0.48 : 1.08) * uAccretion;
-            acc += tr * mix(vec3(1.0, 0.74, 0.36), vec3(1.0, 0.96, 0.86), sharpRing / (sharpRing + 0.5)) * photonRing;
+            // A ray that ends on the horizon on its last iteration is still captured.
+            captured = captured || u * uEv >= 0.996;
+            // Extrapolate the outgoing direction from the last tangent at the sky sphere.
+            if (du < 0.0) v = normalize(-du*n + u*cross(J,n));
 
             vec3 finalCol = acc + tr * (captured ? vec3(0.0) : deepSpaceBg(v));
             fragColor = vec4(finalCol * uHdrScale, 1.0);
         }
     """
 
-    // ---- 8K MICRO-RELIEF PLANET SHADER ----
+    // ---- MICRO-RELIEF PLANET SHADER ----
     const val PLANET_VS = """#version 300 es
         layout(location = 0) in vec3 aPos;
         layout(location = 1) in vec3 aNorm;
@@ -295,8 +332,8 @@ object ShaderPrograms {
                     float rr = length((P + L * t).xz);
                     if (rr >= uRingBounds.x && rr <= uRingBounds.y) {
                         float ru = (rr - uRingBounds.x) / (uRingBounds.y - uRingBounds.x);
-                        float cassini = 1.0 - smoothstep(0.025, 0.0, abs(ru - 0.64) - 0.032);
-                        ringShadow = 1.0 - 0.72 * cassini * smoothstep(0.0, 0.06, ru) * smoothstep(1.0, 0.94, ru);
+                        float cassini = smoothstep(0.0, 0.025, abs(ru - 0.64) - 0.032);
+                        ringShadow = 1.0 - 0.72 * cassini * smoothstep(0.0, 0.06, ru) * (1.0 - smoothstep(0.94, 1.0, ru));
                     }
                 }
             }
@@ -345,7 +382,7 @@ object ShaderPrograms {
                     cl = clamp(mix(procCloud * 0.74, cloudTex, uCloudMix) * uCloudBoost, 0.0, 1.0);
                 }
 
-                float tw = exp(-pow((nlg + 0.025) / 0.115, 2.0));
+                float tw = exp(-pow(abs((nlg + 0.025) / 0.115), 2.0));
                 float ndh = max(dot(N, normalize(L + V)), 0.0);
 
                 vec3 lit = alb * max(dot(N, L), 0.0) * smoothstep(-0.03, 0.11, nlg) * 1.28
@@ -359,13 +396,13 @@ object ShaderPrograms {
                 lit *= (1.0 - 0.42 * cl);
 
                 // Sparkling Night City Lights
-                float nightFactor = smoothstep(0.06, -0.18, nlg);
+                float nightFactor = (1.0 - smoothstep(-0.18, 0.06, nlg));
                 vec3 city = vec3(0.0);
                 if (nightFactor > 0.01 && uNightBoost > 0.02) {
                     vec3 procCityCol = vec3(0.0);
                     if (uNightMix < 0.99) {
                         float procCities = pow(clamp(n3(P * 38.0) * n3(P * 86.0 + 4.2) * 2.55, 0.0, 1.0), 3.2)
-                            * landMask * (1.0 - ice) * smoothstep(0.75, 0.25, abs(P.y));
+                            * landMask * (1.0 - ice) * (1.0 - smoothstep(0.25, 0.75, abs(P.y)));
                         procCityCol = vec3(1.0, 0.76, 0.38) * procCities * 2.9;
                     }
                     vec3 texCityCol = (uNightMix > 0.005) ? toLin(texture(uNight, vUv).rgb) * 3.1 : procCityCol;
@@ -376,7 +413,7 @@ object ShaderPrograms {
                 vec3 aurora = vec3(0.0);
                 if (uAurora > 0.5 && nightFactor > 0.01 && abs(P.y) > 0.76) {
                     float magLat = abs(dot(P, normalize(vec3(0.14, 0.986, -0.085))));
-                    float band = exp(-pow((magLat - 0.928) / 0.026, 2.0));
+                    float band = exp(-pow(abs((magLat - 0.928) / 0.026), 2.0));
                     float curtain = smoothstep(0.34, 0.76, fbm2(vec3(P.x * 16.0 + uTime * 0.09, P.y * 5.0, P.z * 16.0 - uTime * 0.07)));
                     aurora = mix(vec3(0.08, 1.0, 0.52), vec3(0.66, 0.20, 0.98), smoothstep(0.925, 0.955, magLat))
                         * band * curtain * nightFactor * 2.1;
@@ -525,8 +562,8 @@ object ShaderPrograms {
             if (c < 0.02) discard;
             float nl = dot(N, L);
             float lit = smoothstep(-0.10, 0.22, nl) * (max(nl, 0.0) * 1.18 + pow(max(dot(-V, L), 0.0), 6.0) * 0.38)
-                + 0.26 * exp(-pow((nl + 0.02) / 0.12, 2.0));
-            vec3 tint = mix(vec3(1.0), vec3(1.0, 0.70, 0.48), exp(-pow((nl + 0.02) / 0.17, 2.0)));
+                + 0.26 * exp(-pow(abs((nl + 0.02) / 0.12), 2.0));
+            vec3 tint = mix(vec3(1.0), vec3(1.0, 0.70, 0.48), exp(-pow(abs((nl + 0.02) / 0.17), 2.0)));
             fragColor = vec4(vec3(0.98, 0.99, 1.0) * tint * lit * uIrr * uHdrScale, clamp(c * c * 1.15, 0.0, 1.0) * 0.88);
         }
     """
@@ -561,16 +598,16 @@ object ShaderPrograms {
             float fwd = pow(max(dot(-V, L), 0.0), 5.0);
 
             if (uIsDust > 0.5) {
-                float e = exp(-pow((u - 0.88) / 0.032, 2.0)) * 0.65 + exp(-pow((u - 0.54) / 0.024, 2.0)) * 0.36;
+                float e = exp(-pow(abs((u - 0.88) / 0.032), 2.0)) * 0.65 + exp(-pow(abs((u - 0.54) / 0.024), 2.0)) * 0.36;
                 fragColor = vec4(vec3(0.58, 0.82, 0.95) * (0.65 + 1.45 * fwd) * shadow * uIrr * uHdrScale, clamp(e * 0.58 * uRingBoost, 0.0, 0.82));
                 return;
             }
             float micro = 0.86 + 0.14 * sin(u * 480.0) * sin(u * 135.0);
             float bands = (0.58 + 0.22 * sin(u * 92.0) + 0.12 * sin(u * 210.0)) * micro;
-            float cassini = 1.0 - smoothstep(0.024, 0.0, abs(u - 0.64) - 0.032);
-            float encke = 1.0 - 0.75 * smoothstep(0.012, 0.0, abs(u - 0.88) - 0.008);
+            float cassini = smoothstep(0.0, 0.024, abs(u - 0.64) - 0.032);
+            float encke = 1.0 - 0.75 * (1.0 - smoothstep(0.0, 0.012, abs(u - 0.88) - 0.008));
             vec3 col = mix(vec3(0.64, 0.54, 0.40), vec3(0.96, 0.88, 0.72), bands) * micro;
-            float alpha = bands * 0.92 * smoothstep(0.0, 0.05, u) * smoothstep(1.0, 0.95, u) * cassini * encke;
+            float alpha = bands * 0.92 * smoothstep(0.0, 0.05, u) * (1.0 - smoothstep(0.95, 1.0, u)) * cassini * encke;
             float sideLit = mix(0.24 + 0.72 * (1.0 - alpha) * (1.0 - alpha), 1.0, step(0.0, V.y * L.y));
             fragColor = vec4(col * sideLit * (1.0 + fwd * 1.45) * shadow * 2.05 * uIrr * uHdrScale, clamp(alpha * uRingBoost, 0.0, 0.96));
         }
@@ -602,7 +639,7 @@ object ShaderPrograms {
             float mu = clamp(dot(normalize(vNorm), normalize(vView)), 0.0, 1.0);
             float g1 = fbm3(p * 15.0 + vec3(0.0, uTime * 0.035, uTime * 0.055));
             float g2 = n3(p * 44.0 + vec3(uTime * 0.16, -uTime * 0.09, 0.0));
-            float spots = fbm2(p * 3.4 + vec3(11.0) + uTime * 0.003) * smoothstep(0.95, 0.22, abs(p.y) * 1.35);
+            float spots = fbm2(p * 3.4 + vec3(11.0) + uTime * 0.003) * (1.0 - smoothstep(0.22, 0.95, abs(p.y) * 1.35));
             vec3 base = vec3(1.0, 0.78, 0.42) * (0.82 + 0.66 * g1 + 0.44 * g2);
             base = mix(base, base * vec3(0.18, 0.09, 0.05), smoothstep(0.66, 0.78, spots) * 0.85);
             vec3 limb = max(base * (vec3(1.0) - vec3(0.46, 0.70, 0.92) * (1.0 - pow(mu, 0.62))), vec3(0.0));
@@ -637,7 +674,7 @@ object ShaderPrograms {
             float streamers = fbm3(vec3(cos(a) * 3.4, sin(a) * 3.4, uTime * 0.03 + rr * 1.25));
             float anamorphic = exp(-abs(vQuad.y) * 34.0) * exp(-abs(vQuad.x) * 1.8) * 0.72;
             float glow = (exp(-(rr - 1.0) * 1.35) * (0.58 + streamers * 1.55) * 1.05
-                + exp(-(rr - 1.0) * 6.8) * 2.1 + 0.16 / (rr * rr)) * smoothstep(5.6, 3.3, rr);
+                + exp(-(rr - 1.0) * 6.8) * 2.1 + 0.16 / (rr * rr)) * (1.0 - smoothstep(3.3, 5.6, rr));
             vec3 col = mix(vec3(1.0, 0.48, 0.14), vec3(1.0, 0.92, 0.70), exp(-(rr - 1.0) * 2.0)) * glow * 0.78
                 + vec3(0.68, 0.90, 1.0) * anamorphic;
             fragColor = vec4(col * uSunBoost * uHdrScale, 1.0);
