@@ -2,7 +2,7 @@ package com.example.engine
 
 /**
  * Modular GLSL ES 3.00 shaders for Deep-Space Milky Way Skybox, 3D Volumetric Helical Plasma Ribbons,
- * Heliosphere Bow-Shock, Galactic Velocity Star-Streaks, Earth Sky Observatory Dome (with real Moon phase,
+ * Earth Sky Observatory Dome (with real Moon phase,
  * planets, mountain panorama, and meteors), Volumetric Milky Way Disc, Starfield, Asteroids, Dust & Spacetime.
  */
 object VortexAndSkyShaders {
@@ -12,7 +12,7 @@ object VortexAndSkyShaders {
     // ---- DEEP-SPACE VOLUMETRIC MILKY WAY SKYBOX (BEHIND SPACE & HELICAL MODES) ----
     const val SPACE_BG_FS = """#version 300 es
         precision highp float;
-        uniform float uTanFov, uAspect, uHdrScale, uHelicalBoost;
+        uniform float uTanFov, uAspect, uHdrScale, uHelical;
         uniform vec3 uCamFwd, uCamRight, uCamUp;
         in vec2 vUv;
         out vec4 fragColor;
@@ -21,6 +21,32 @@ object VortexAndSkyShaders {
         void main() {
             vec2 ndc = vUv * 2.0 - 1.0;
             vec3 rd = normalize(uCamFwd + ndc.x * uAspect * uTanFov * uCamRight + ndc.y * uTanFov * uCamUp);
+
+            if (uHelical > 0.5) {
+                // Direction-locked dust lanes. Noise is evaluated on the sphere so the pole
+                // of the helix and the longitude seam stay continuous during a camera sweep.
+                float warp = fbm2(rd * 4.2 + 17.0);
+                float lane = dot(rd, vec3(0.11, 0.94, 0.32)) + 0.25 * (warp - 0.5);
+                float cloud = fbm3(rd * 10.0 + 2.6 * warp);
+                float grit = fbm2(rd * 82.0 + 12.0 * cloud);
+                float ridge = abs(lane + 0.12 * (cloud - 0.5) + 0.04 * (grit - 0.5));
+                float density = smoothstep(0.23, 0.79, cloud + 0.28 * (grit - 0.5));
+                vec3 tint = mix(vec3(0.06, 0.37, 0.76), vec3(0.72, 0.29, 0.16), smoothstep(0.34, 0.71, warp));
+                vec3 mist = tint * (0.014 + 0.09 * density) * exp(-ridge * 7.0)
+                          * (0.3 + 0.7 * smoothstep(0.006, 0.054, ridge));
+                vec3 p = rd * 168.0;
+                vec3 cell = floor(p);
+                float seed = h31(cell);
+                float star = 0.0;
+                if (seed > 0.71) {
+                    vec3 d = fract(p) - 0.25 - 0.5 * vec3(h31(cell + 2.3), h31(cell + 6.7), h31(cell + 13.4));
+                    star = exp(-dot(d, d) * 200.0) * pow(seed, 12.0);
+                }
+                vec3 night = vec3(0.0018, 0.0032, 0.0085);
+                vec3 light = mix(vec3(0.46, 0.7, 1.0), vec3(1.0, 0.77, 0.5), warp);
+                fragColor = vec4((night + mist + light * star * 0.82) * uHdrScale, 1.0);
+                return;
+            }
 
             // Rotate into galactic coordinates
             vec3 g = normalize(vec3(
@@ -58,7 +84,7 @@ object VortexAndSkyShaders {
                 starDust = tint * exp(-d * d * 360.0) * pow((h - 0.76) / 0.24, 2.0) * 1.65;
             }
 
-            vec3 col = baseSpace + (milkyWay + nebulae) * (1.0 + 0.35 * uHelicalBoost) + starDust;
+            vec3 col = baseSpace + milkyWay + nebulae + starDust;
             fragColor = vec4(col * uHdrScale, 1.0);
         }
     """
@@ -110,71 +136,32 @@ object VortexAndSkyShaders {
         }
     """
 
-    // ---- HELIOSPHERE GOLDEN BOW-SHOCK CONE (HELICAL MODE) ----
-    const val BOWSHOCK_VS = """#version 300 es
-        layout(location = 0) in vec3 aPos;
-        layout(location = 1) in vec2 aUv;
-        uniform mat4 uMvp;
-        out vec2 vUv;
-        out vec3 vLocal;
-        void main() {
-            vUv = aUv;
-            vLocal = aPos;
-            gl_Position = uMvp * vec4(aPos, 1.0);
-        }
-    """
-
-    const val BOWSHOCK_FS = """#version 300 es
+    // The trail profile is composited with premultiplied alpha. Crossings never add up to white.
+    const val HELIX_FS = """#version 300 es
         precision highp float;
-        uniform float uTime, uHdrScale;
-        in vec2 vUv;
-        in vec3 vLocal;
+        uniform vec3 uColor;
+        uniform float uHdrScale, uSolar, uRange;
+        in vec2 vSideProg;
         out vec4 fragColor;
-        $NOISE
 
         void main() {
-            float v = vUv.y;
-            float nose = exp(-v * 4.2) * smoothstep(0.0, 0.07, v);
-            float skirtFade = smoothstep(1.0, 0.18, v);
-            float stream = fbm2(vec3(vUv.x * 10.0, v * 7.0 - uTime * 1.8, uTime * 0.25));
-            float ripples = 0.65 + 0.35 * sin(v * 34.0 - uTime * 5.2 + stream * 4.0);
-            vec3 col = mix(vec3(0.24, 0.78, 1.0), vec3(1.0, 0.80, 0.42), exp(-v * 2.6));
-            float alpha = (nose * 0.68 + skirtFade * stream * 0.26) * ripples * 0.65;
-            fragColor = vec4(col * alpha * 1.55 * uHdrScale, 1.0);
-        }
-    """
-
-    // ---- 3D GALACTIC VELOCITY STAR-STREAKS (HELICAL MODE) ----
-    const val STREAK_VS = """#version 300 es
-        layout(location = 0) in vec3 aBase;
-        layout(location = 1) in vec2 aMeta; // x = isTail (0 or 1), y = seed
-        uniform mat4 uMvp;
-        uniform vec3 uAnchorPos, uHelixDir;
-        uniform float uTime;
-        out float vTail;
-        out float vSeed;
-        void main() {
-            float speed = 135.0 + aMeta.y * 120.0;
-            vec3 raw = aBase - uHelixDir * (uTime * speed);
-            vec3 wrapped = mod(raw + 450.0, 900.0) - 450.0;
-            float streakLen = (24.0 + aMeta.y * 38.0) * aMeta.x;
-            vec3 wp = uAnchorPos + wrapped - uHelixDir * streakLen;
-            vTail = aMeta.x;
-            vSeed = aMeta.y;
-            gl_Position = uMvp * vec4(wp, 1.0);
-        }
-    """
-
-    const val STREAK_FS = """#version 300 es
-        precision mediump float;
-        uniform float uHdrScale;
-        in float vTail;
-        in float vSeed;
-        out vec4 fragColor;
-        void main() {
-            float alpha = (1.0 - vTail) * 0.78;
-            vec3 col = mix(vec3(0.55, 0.88, 1.0), vec3(1.0, 0.88, 0.62), vSeed);
-            fragColor = vec4(col * alpha * 1.35 * uHdrScale, 1.0);
+            float t = clamp(vSideProg.y, 0.0, 1.0);
+            float d = abs(vSideProg.x);
+            float depth = 1.0 / max(0.00001, gl_FragCoord.w);
+            float front = 1.0 - smoothstep(0.58, 1.42, depth / uRange);
+            float px = clamp(fwidth(vSideProg.x), 0.04, 0.7);
+            float width = mix(0.13, 0.32, t) * (0.76 + 0.44 * front);
+            float core = 1.0 - smoothstep(width - 0.55 * px, width + 0.55 * px, d);
+            float edge = exp(-d * d * 5.0);
+            float fade = smoothstep(0.0, 0.18, t) * (0.5 + 0.5 * t);
+            float ink = (0.87 * core + 0.13 * edge) * fade;
+            // The solar axis doubles as a ruler with marks every 30 simulated days.
+            float month = (1.0 - t) * (920.0 / 30.0);
+            float tick = 1.0 - smoothstep(0.04, 0.14, abs(fract(month + 0.5) - 0.5));
+            ink *= mix(1.0, 0.2 + 0.8 * tick, uSolar);
+            vec3 pigment = mix(uColor, vec3(1.0), 0.11 * core * pow(t, 6.0));
+            float light = (0.22 + 0.65 * front) * (0.65 + 0.35 * t);
+            fragColor = vec4(pigment * light * ink * uHdrScale, ink);
         }
     """
 
@@ -490,7 +477,7 @@ object VortexAndSkyShaders {
         void main() {
             float d = length(gl_PointCoord - 0.5) * 2.0;
             if (d > 1.0) discard;
-            fragColor = vec4(vColor * vLight * uHdrScale, smoothstep(1.0, 0.25, d) * 0.80);
+            fragColor = vec4(vColor * vLight * uHdrScale, (1.0 - smoothstep(0.25, 1.0, d)) * 0.80);
         }
     """
 
@@ -506,7 +493,7 @@ object VortexAndSkyShaders {
         void main() {
             vec3 rel = mod(aPos + vec3(uTime * 0.08, -uTime * 0.04, uTime * 0.05) - uCamPos + 30.0, 60.0) - 30.0;
             float d = length(rel);
-            vAlpha = smoothstep(30.0, 14.0, d) * smoothstep(1.2, 5.5, d) * 0.45;
+            vAlpha = (1.0 - smoothstep(14.0, 30.0, d)) * smoothstep(1.2, 5.5, d) * 0.45;
             vColor = aColor;
             vec4 clip = uMvp * vec4(uCamPos + rel, 1.0);
             gl_PointSize = clamp(uPixelRatio * (24.0 / max(clip.w, 1.0)), 1.0, 4.0 * uPixelRatio);

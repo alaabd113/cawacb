@@ -723,7 +723,7 @@ object ShaderPrograms {
 
     const val CORONA_FS = """#version 300 es
         precision highp float;
-        uniform float uTime, uSunBoost, uHdrScale;
+        uniform float uTime, uSunBoost, uHdrScale, uHelical;
         in vec2 vQuad;
         out vec4 fragColor;
         $NOISE_GLSL
@@ -733,6 +733,7 @@ object ShaderPrograms {
             float a = atan(vQuad.y, vQuad.x);
             float streamers = fbm3(vec3(cos(a) * 3.4, sin(a) * 3.4, uTime * 0.03 + rr * 1.25));
             float anamorphic = exp(-abs(vQuad.y) * 34.0) * exp(-abs(vQuad.x) * 1.8) * 0.72;
+            anamorphic *= 1.0 - uHelical;
             float glow = (exp(-(rr - 1.0) * 1.35) * (0.58 + streamers * 1.55) * 1.05
                 + exp(-(rr - 1.0) * 6.8) * 2.1 + 0.16 / (rr * rr)) * (1.0 - smoothstep(3.3, 5.6, rr));
             vec3 col = mix(vec3(1.0, 0.48, 0.14), vec3(1.0, 0.92, 0.70), exp(-(rr - 1.0) * 2.0)) * glow * 0.78

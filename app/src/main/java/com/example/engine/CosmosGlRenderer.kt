@@ -22,7 +22,6 @@ import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
 import kotlin.math.PI
 import kotlin.math.abs
-import kotlin.math.acos
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.exp
@@ -62,8 +61,7 @@ class CosmosGlRenderer(
     private lateinit var sunProg: GlProgram
     private lateinit var coronaProg: GlProgram
     private lateinit var ribbonProg: GlProgram
-    private lateinit var bowShockProg: GlProgram
-    private lateinit var streakProg: GlProgram
+    private lateinit var helixProg: GlProgram
     private lateinit var galaxyDiscProg: GlProgram
     private lateinit var skyDomeProg: GlProgram
     private lateinit var starsProg: GlProgram
@@ -85,8 +83,6 @@ class CosmosGlRenderer(
     private lateinit var starfieldMesh: MeshVao
     private lateinit var galaxyMesh: MeshVao
     private lateinit var galaxyDiscMesh: MeshVao
-    private lateinit var bowShockMesh: MeshVao
-    private lateinit var streakMesh: MeshVao
     private lateinit var asteroidMesh: MeshVao
     private lateinit var dustMesh: MeshVao
     private lateinit var sharedRibbonMesh: MeshVao
@@ -113,7 +109,10 @@ class CosmosGlRenderer(
 
     // Dual-phase camera focus tracking (zero lag when locked, quintic flight on body switch)
     private var prevFocusBody: CelestialBodyId = CelestialBodyId.EARTH
-    private var prevFocusHelicalOverview: Boolean = false
+    private var helixProgress = 0f
+    private var helixManual = false
+    private var helixFramed = true
+    private var helixBaseDistance = 0f
     private var focusTransitionT = 1f
 
     // Black Hole dedicated orbital camera (in Schwarzschild radii r_s) + Dual Relativistic Clocks
@@ -175,9 +174,9 @@ class CosmosGlRenderer(
     private val tmpIn4 = FloatArray(4)
     private val tmpOut4 = FloatArray(4)
     private val spacetimePacked = FloatArray(8 * 4)
-    private val helicalPointsBuf = FloatArray(340 * 4)
+    private val helicalPointsBuf = FloatArray((HelicalTrailCache.MAX_SEGMENTS + 2) * 4)
     private val s2PointsBuf = FloatArray(150 * 4)
-    private val ribbonVertsScratch = FloatArray(360 * 2 * 5)
+    private val ribbonVertsScratch = FloatArray((HelicalTrailCache.MAX_SEGMENTS + 2) * 2 * 5)
     private val constellationBuf = FloatArray(64 * 4)
     private val skyPlanetDirs = FloatArray(5 * 4)
     private val skyPlanetCols = FloatArray(5 * 3)
@@ -203,6 +202,7 @@ class CosmosGlRenderer(
     }
 
     fun onDrag(dx: Float, dy: Float) {
+        if (uiState.mode == CosmosMode.HELICAL) helixManual = true
         val sens = 0.0034f
         val dAz = -dx * 0.16f
         val dAlt = dy * 0.14f
@@ -246,7 +246,8 @@ class CosmosGlRenderer(
             }
             CosmosMode.EARTH_SKY -> Unit
             CosmosMode.HELICAL -> {
-                targetRadius = (targetRadius * inv).coerceIn(38f, 1800f)
+                helixFramed = false
+                targetRadius = (targetRadius * inv).coerceIn(38f, 3000f)
             }
             CosmosMode.SPACE -> {
                 val spec = SolarCatalog.byId.getValue(uiState.selectedBody)
@@ -288,13 +289,29 @@ class CosmosGlRenderer(
                 skyTargetAz = 180f; skyTargetAlt = 24f
             }
             CosmosMode.HELICAL -> {
-                targetTheta = 0.62f; targetPhi = 1.16f; targetRadius = 335f
+                resetHelix(uiState, entering = false)
             }
             CosmosMode.SPACE -> {
                 targetRadius = framePlanet(uiState)
                 targetPhi = 1.24f
                 targetTheta = computeSunlitHeroTheta(uiState.selectedBody, renderEpochMs)
             }
+        }
+    }
+
+    private fun resetHelix(st: CosmosUiState, entering: Boolean) {
+        helixManual = false
+        helixFramed = true
+        targetTheta = 0.44f
+        targetPhi = 0.93f
+        helixBaseDistance = HelixCamera.distance(viewportW.toFloat() / viewportH, st.settings.trueScale)
+        targetRadius = helixBaseDistance
+        if (entering) {
+            helixProgress = if (st.helixTunnel) 1f else 0f
+            orbitRadius = targetRadius
+            orbitTheta = targetTheta
+            orbitPhi = targetPhi
+            focusTransitionT = 1f
         }
     }
 
@@ -334,8 +351,7 @@ class CosmosGlRenderer(
         sunProg = GlUtils.compileProgram(ShaderPrograms.SUN_VS, ShaderPrograms.SUN_FS)
         coronaProg = GlUtils.compileProgram(ShaderPrograms.CORONA_VS, ShaderPrograms.CORONA_FS)
         ribbonProg = GlUtils.compileProgram(VortexAndSkyShaders.RIBBON_VS, VortexAndSkyShaders.RIBBON_FS)
-        bowShockProg = GlUtils.compileProgram(VortexAndSkyShaders.BOWSHOCK_VS, VortexAndSkyShaders.BOWSHOCK_FS)
-        streakProg = GlUtils.compileProgram(VortexAndSkyShaders.STREAK_VS, VortexAndSkyShaders.STREAK_FS)
+        helixProg = GlUtils.compileProgram(VortexAndSkyShaders.RIBBON_VS, VortexAndSkyShaders.HELIX_FS)
         galaxyDiscProg = GlUtils.compileProgram(VortexAndSkyShaders.GALAXY_DISC_VS, VortexAndSkyShaders.GALAXY_DISC_FS)
         skyDomeProg = GlUtils.compileProgram(ShaderPrograms.FULLSCREEN_VS, VortexAndSkyShaders.EARTH_SKY_FS)
         starsProg = GlUtils.compileProgram(VortexAndSkyShaders.STARS_VS, VortexAndSkyShaders.STARS_FS)
@@ -359,11 +375,9 @@ class CosmosGlRenderer(
         starfieldMesh = GlGeometry.createStarfield(18_000f)
         galaxyMesh = GlGeometry.createMilkyWayGalaxy(if (isSoftwareGpu) 9_500 else 16_000)
         galaxyDiscMesh = GlGeometry.createGalaxyDiscQuad(118f)
-        bowShockMesh = GlGeometry.createBowShockParaboloid(44, 18)
-        streakMesh = GlGeometry.createVelocityStreaks(if (isSoftwareGpu) 180 else 280)
         asteroidMesh = GlGeometry.createAsteroidBelt(if (isSoftwareGpu) 2000 else 3400)
         dustMesh = GlGeometry.createCosmicDust(if (isSoftwareGpu) 700 else 1100)
-        sharedRibbonMesh = GlGeometry.createDynamicRibbon(360)
+        sharedRibbonMesh = GlGeometry.createDynamicRibbon(HelicalTrailCache.MAX_SEGMENTS + 2)
         constellationMesh = GlGeometry.createDynamicTrail(256)
 
         hdrPipeline = HdrBloomPipeline(fsMesh, preProg, blurProg, compProg)
@@ -495,7 +509,7 @@ class CosmosGlRenderer(
             surfaceTime += dt
         }
         val desiredFov = if (st.cinemaMode) st.cinemaFovDeg.toFloat()
-            else if (st.mode == CosmosMode.BLACK_HOLE) 52f else 48f
+            else if (st.mode == CosmosMode.BLACK_HOLE || st.mode == CosmosMode.HELICAL) 52f else 48f
         cinemaFov += (desiredFov - cinemaFov) * (1f - exp(-8f * dt))
         val orbiting = st.cinemaMode && st.cinemaOrbit && st.mode == CosmosMode.SPACE
         orbitDrift += ((if (orbiting) 0.09f else 0f) - orbitDrift) * (1f - exp(-3.2f * dt))
@@ -525,14 +539,16 @@ class CosmosGlRenderer(
             }
         }
 
-        val doBloom = st.settings.hdrBloom && st.settings.quality.bloomEnabled && emaFrameMs < 88f
+        val helix = st.mode == CosmosMode.HELICAL
+        val doBloom = (!helix || st.helixGlow) && st.settings.hdrBloom && st.settings.quality.bloomEnabled && emaFrameMs < 88f
         val blurIters = if (isSoftwareGpu || emaFrameMs > 38f) 1 else 2
         val exposureMultiplier = if (!st.cinemaMode) 1f else when (st.cinemaExposure) {
             1 -> 1.414214f
             -1 -> 0.707107f
             else -> 1f
         }
-        hdrPipeline.finishAndPresent(doBloom, st.settings.exposure * exposureMultiplier, elapsedSec, blurIters)
+        hdrPipeline.finishAndPresent(doBloom, st.settings.exposure * exposureMultiplier, elapsedSec, blurIters,
+            bloomStrength = if (helix) 0.055f else 0.35f)
 
         if (frameStartNs - lastTelemetryEmitNs > 60_000_000L) {
             lastTelemetryEmitNs = frameStartNs
@@ -549,9 +565,7 @@ class CosmosGlRenderer(
             rebuildStaticOrbits(renderEpochMs.toLong(), st.settings.trueScale)
         }
         if (st.mode != lastMode) {
-            val wasHelicalOverview = lastMode == CosmosMode.HELICAL && targetRadius > 90f
             prevFocusBody = lastBody
-            prevFocusHelicalOverview = wasHelicalOverview
             focusTransitionT = 0f
             orbitVelTheta = 0f; orbitVelPhi = 0f
             lastMode = st.mode
@@ -562,8 +576,7 @@ class CosmosGlRenderer(
                 CosmosMode.HELICAL -> {
                     helicalRefEpoch = renderEpochMs
                     helicalTrailCache.invalidate()
-                    // Dramatic sweeping 3/4 trailing hero framing of the Solar Galactic Vortex!
-                    targetTheta = 0.62f; targetPhi = 1.16f; targetRadius = 335f
+                    resetHelix(st, entering = true)
                 }
                 CosmosMode.BLACK_HOLE -> {
                     bhTargetTheta = 0.36f; bhTargetPhi = 1.42f; bhTargetRadius = blackHoleFramingRadius()
@@ -590,7 +603,6 @@ class CosmosGlRenderer(
         }
         if (st.selectedBody != lastBody && (st.mode == CosmosMode.SPACE || st.mode == CosmosMode.HELICAL)) {
             prevFocusBody = lastBody
-            prevFocusHelicalOverview = st.mode == CosmosMode.HELICAL && targetRadius > 90f
             focusTransitionT = 0f
             orbitVelTheta = 0f; orbitVelPhi = 0f
             lastBody = st.selectedBody
@@ -621,7 +633,7 @@ class CosmosGlRenderer(
     // MODE 1 & 2: SOLAR SYSTEM & HELICAL GALACTIC VORTEX
     // =========================================================================
     private fun renderSolarSystemMode(st: CosmosUiState, dt: Float, labels: MutableList<ProjectedLabel>) {
-        val helical = st.mode == CosmosMode.HELICAL || st.settings.helicalMotion
+        val helical = st.mode == CosmosMode.HELICAL
         val trueScale = st.settings.trueScale
         val epochMs = renderEpochMs
         val epochLong = epochMs.toLong()
@@ -640,34 +652,33 @@ class CosmosGlRenderer(
             )
         }
         val sunPos = bodyWorldPositions.getValue(CelestialBodyId.SUN)
-        val isHelicalOverview = st.mode == CosmosMode.HELICAL && targetRadius > 90f
-        // In Helical overview, frame a majestic point slightly trailing the Sun along HELIX_DIR so the entire corkscrew fills the screen!
-        val focusPos = if (isHelicalOverview) {
-            sunPos - AstrophysicsEngine.HELIX_DIR * 78f
-        } else {
-            bodyWorldPositions.getValue(st.selectedBody)
+        val aspect = viewportW.toFloat() / viewportH
+        if (helical) {
+            val framing = HelixCamera.distance(aspect, trueScale)
+            if (helixFramed && framing != helixBaseDistance) {
+                targetRadius = framing
+                helixBaseDistance = framing
+            }
+            if (st.isPlaying && !helixManual) targetTheta += dt * 0.08f
+            val step = dt / 3f
+            helixProgress = (helixProgress + if (st.helixTunnel) step else -step).coerceIn(0f, 1f)
         }
-
-        // Slow regal orbital camera drift in Helical mode when untouched so 3D depth pops immediately
-        if (st.mode == CosmosMode.HELICAL && abs(orbitVelTheta) < 0.01f) {
-            targetTheta += dt * 0.085f
-        }
+        val flight = helixProgress * helixProgress * (3f - 2f * helixProgress)
 
         val dampK = 1f - exp(-8.5f * dt)
         orbitTheta += (targetTheta - orbitTheta) * dampK
         orbitPhi += (targetPhi - orbitPhi) * dampK
         orbitRadius += (targetRadius - orbitRadius) * dampK
 
+        val selected = bodyWorldPositions.getValue(st.selectedBody)
+        val focusPos = if (helical) HelixCamera.focus(sunPos, selected, orbitRadius, flight, trueScale) else selected
         // Dual-phase camera target: Quintic SmootherStep flight on body switches, ZERO-LAG lock once arrived!
         if (focusTransitionT < 1f) {
             focusTransitionT = (focusTransitionT + dt / 0.68f).coerceAtMost(1f)
             val t = focusTransitionT
             val ease = t * t * t * (t * (t * 6f - 15f) + 10f)
-            val prevPos = if (prevFocusHelicalOverview) {
-                sunPos - AstrophysicsEngine.HELIX_DIR * 78f
-            } else {
-                bodyWorldPositions[prevFocusBody] ?: focusPos
-            }
+            val prevBody = bodyWorldPositions[prevFocusBody] ?: selected
+            val prevPos = if (helical) HelixCamera.focus(sunPos, prevBody, orbitRadius, flight, trueScale) else prevBody
             camTarget = Vec3(
                 prevPos.x + (focusPos.x - prevPos.x) * ease,
                 prevPos.y + (focusPos.y - prevPos.y) * ease,
@@ -677,16 +688,28 @@ class CosmosGlRenderer(
             camTarget = focusPos
         }
 
-        val camX = camTarget.x + orbitRadius * sin(orbitPhi) * cos(orbitTheta)
-        val camY = camTarget.y + orbitRadius * cos(orbitPhi)
-        val camZ = camTarget.z + orbitRadius * sin(orbitPhi) * sin(orbitTheta)
-        val camPos = Vec3(camX, camY, camZ)
-
-        val aspect = viewportW.toFloat() / viewportH.toFloat()
-        val fovDeg = if (helical) 52f else cinemaFov
+        val pose = if (helical) {
+            // Map each side of the neutral drag angle into the remaining pitch range.
+            val neutral = 0.93f + 1.84f * flight
+            val pitch = if (orbitPhi < 0.93f) {
+                neutral + (orbitPhi - 0.93f) * (neutral - 0.12f) / 0.81f
+            } else {
+                neutral + (orbitPhi - 0.93f) * (3.02f - neutral) / 2.09f
+            }
+            HelixCamera.pose(orbitTheta, pitch,
+                orbitRadius * (1f - 0.27f * flight), aspect)
+        } else null
+        val offset = pose?.offset ?: Vec3(orbitRadius * sin(orbitPhi) * cos(orbitTheta),
+            orbitRadius * cos(orbitPhi), orbitRadius * sin(orbitPhi) * sin(orbitTheta))
+        val up = pose?.up ?: Vec3(0f, 1f, 0f)
+        val camPos = camTarget + offset
+        val camX = camPos.x
+        val camY = camPos.y
+        val camZ = camPos.z
+        val fovDeg = cinemaFov
         val tanHalfFov = kotlin.math.tan(fovDeg * 0.5 * PI / 180.0).toFloat()
         Matrix.perspectiveM(projM, 0, fovDeg, aspect, 0.08f, 45_000f)
-        Matrix.setLookAtM(viewM, 0, camX, camY, camZ, camTarget.x, camTarget.y, camTarget.z, 0f, 1f, 0f)
+        Matrix.setLookAtM(viewM, 0, camX, camY, camZ, camTarget.x, camTarget.y, camTarget.z, up.x, up.y, up.z)
         Matrix.multiplyMM(vpM, 0, projM, 0, viewM, 0)
 
         val camFwd = (camTarget - camPos).normalized()
@@ -704,7 +727,7 @@ class CosmosGlRenderer(
         spaceBgProg.setVec3("uCamRight", camRight.x, camRight.y, camRight.z)
         spaceBgProg.setVec3("uCamUp", camUp.x, camUp.y, camUp.z)
         spaceBgProg.setFloat("uHdrScale", hdrScale)
-        spaceBgProg.setFloat("uHelicalBoost", if (helical) 1f else 0f)
+        spaceBgProg.setFloat("uHelical", if (helical) 1f else 0f)
         fsMesh.draw()
 
         // 2. Crisp Hipparcos & Field Starfield Layer
@@ -715,9 +738,9 @@ class CosmosGlRenderer(
         Matrix.multiplyMM(mvpM, 0, vpM, 0, modelM, 0)
         starsProg.use()
         starsProg.setMat4("uMvp", mvpM)
-        starsProg.setFloat("uTime", elapsedSec)
+        starsProg.setFloat("uTime", if (helical) surfaceTime else elapsedSec)
         starsProg.setFloat("uPixelRatio", pixelRatio)
-        starsProg.setFloat("uVisibility", 1.15f)
+        starsProg.setFloat("uVisibility", if (helical) 0.52f else 1.15f)
         starsProg.setFloat("uTwinkle", 0.38f)
         starsProg.setFloat("uHdrScale", hdrScale)
         starfieldMesh.draw(GLES30.GL_POINTS)
@@ -730,15 +753,9 @@ class CosmosGlRenderer(
             drawSpacetimeGrid(sunPos, hdrScale)
         }
 
-        // 4. 3D Galactic Velocity Star-Streaks & Heliosphere Golden Bow-Shock (Helical Mode!)
-        if (helical) {
-            drawHelicalVelocityStreaks(sunPos, hdrScale)
-            drawHeliosphereBowShock(sunPos, hdrScale)
-        }
-
-        // 5. 3D Volumetric Glowing Plasma Ribbons (Helical Corkscrew Wakes OR Luminous Orbital Rings)
+        // History trails and standard orbits use independent blending and line profiles.
         if (st.settings.orbits || helical) {
-            drawVolumetricOrbitsOrHelix(epochMs, helical, trueScale, camX, camY, camZ, hdrScale)
+            drawVolumetricOrbitsOrHelix(epochMs, helical, trueScale, camX, camY, camZ, hdrScale, tanHalfFov)
         }
 
         val daysJ2000 = AstrophysicsEngine.daysSinceJ2000Double(epochMs)
@@ -754,7 +771,7 @@ class CosmosGlRenderer(
             asteroidProg.setVec3("uCamPos", camX, camY, camZ)
             asteroidProg.setFloat("uDays", daysJ2000.toFloat())
             asteroidProg.setFloat("uPixelRatio", pixelRatio)
-            asteroidProg.setFloat("uHdrScale", hdrScale)
+            asteroidProg.setFloat("uHdrScale", hdrScale * if (helical) 0.10f else 1f)
             asteroidMesh.draw(GLES30.GL_POINTS)
             GLES30.glDepthMask(true)
         }
@@ -770,9 +787,9 @@ class CosmosGlRenderer(
                 spec.orbitalScaleRadius
             } else {
                 val boost = if (spec.id == CelestialBodyId.SUN) {
-                    1f + helicalZoomFactor * 0.65f
+                    1f + helicalZoomFactor * 1.9f
                 } else {
-                    1f + helicalZoomFactor * 1.45f
+                    1f + helicalZoomFactor * 3.8f
                 }
                 spec.visualRadius * st.studio.planetScale * boost
             }
@@ -815,26 +832,28 @@ class CosmosGlRenderer(
                 sunProg.setMat4("uMvp", mvpM)
                 sunProg.setVec3("uCamLocal", camLocal.x, camLocal.y, camLocal.z)
                 sunProg.setFloat("uTime", surfaceTime)
-                sunProg.setFloat("uSunBoost", st.studio.sunIntensity)
+                sunProg.setFloat("uSunBoost", st.studio.sunIntensity * if (helical) 0.48f else 1f)
                 sunProg.setFloat("uHdrScale", hdrScale)
                 sphereMesh.draw()
 
-                // Blazing Additive Solar Corona Billboard
-                GLES30.glDisable(GLES30.GL_CULL_FACE)
-                GLES30.glEnable(GLES30.GL_BLEND)
-                GLES30.glBlendFunc(GLES30.GL_ONE, GLES30.GL_ONE)
-                GLES30.glDepthMask(false)
-                coronaProg.use()
-                coronaProg.setMat4("uMvp", vpM)
-                coronaProg.setVec3("uRight", camRight.x, camRight.y, camRight.z)
-                coronaProg.setVec3("uUp", camUp.x, camUp.y, camUp.z)
-                coronaProg.setVec3("uCenter", pos.x, pos.y, pos.z)
-                coronaProg.setFloat("uSize", baseR * (if (helical) 6.2f else 5.4f))
-                coronaProg.setFloat("uTime", surfaceTime)
-                coronaProg.setFloat("uSunBoost", st.studio.sunIntensity)
-                coronaProg.setFloat("uHdrScale", hdrScale)
-                quadMesh.draw()
-                GLES30.glDepthMask(true)
+                if (!helical || st.helixGlow) {
+                    GLES30.glDisable(GLES30.GL_CULL_FACE)
+                    GLES30.glEnable(GLES30.GL_BLEND)
+                    GLES30.glBlendFunc(GLES30.GL_ONE, GLES30.GL_ONE)
+                    GLES30.glDepthMask(false)
+                    coronaProg.use()
+                    coronaProg.setMat4("uMvp", vpM)
+                    coronaProg.setVec3("uRight", camRight.x, camRight.y, camRight.z)
+                    coronaProg.setVec3("uUp", camUp.x, camUp.y, camUp.z)
+                    coronaProg.setVec3("uCenter", pos.x, pos.y, pos.z)
+                    coronaProg.setFloat("uSize", baseR * (if (helical) 5.6f else 5.4f))
+                    coronaProg.setFloat("uTime", surfaceTime)
+                    coronaProg.setFloat("uHelical", if (helical) 1f else 0f)
+                    coronaProg.setFloat("uSunBoost", st.studio.sunIntensity * if (helical) 0.085f else 1f)
+                    coronaProg.setFloat("uHdrScale", hdrScale)
+                    quadMesh.draw()
+                    GLES30.glDepthMask(true)
+                }
             } else {
                 val sunDirWorld = (sunPos - pos).normalized()
                 val sunDirLocal = transformDir(invModelM, sunDirWorld).normalized()
@@ -917,9 +936,14 @@ class CosmosGlRenderer(
             }
             GLES30.glDisable(GLES30.GL_CULL_FACE)
 
-            if (st.settings.labels && (!helical || spec.id != CelestialBodyId.MOON)) {
-                projectToLabel(spec.id.name, spec.nameAr, pos + Vec3(0f, baseR * 1.48f, 0f), spec.accentColor)?.let {
-                    labels.add(it)
+            if (st.settings.labels && !st.cinemaMode && (!helical || spec.id != CelestialBodyId.MOON)) {
+                val anchor = if (helical) pos - camUp * (baseR * 1.35f) else pos + Vec3(0f, baseR * 1.48f, 0f)
+                projectToLabel(spec.id.name, spec.nameAr, anchor, spec.accentColor, isSubtle = helical)?.let { label ->
+                    val crowded = helical && labels.any {
+                        abs(it.xNorm - label.xNorm) * viewportW < 62f * pixelRatio &&
+                            abs(it.yNorm - label.yNorm) * viewportH < 20f * pixelRatio
+                    }
+                    if (!crowded) labels.add(label)
                 }
             }
         }
@@ -932,55 +956,12 @@ class CosmosGlRenderer(
             dustProg.use()
             dustProg.setMat4("uMvp", vpM)
             dustProg.setVec3("uCamPos", camX, camY, camZ)
-            dustProg.setFloat("uTime", elapsedSec)
+            dustProg.setFloat("uTime", if (helical) surfaceTime else elapsedSec)
             dustProg.setFloat("uPixelRatio", pixelRatio)
-            dustProg.setFloat("uHdrScale", hdrScale)
+            dustProg.setFloat("uHdrScale", hdrScale * if (helical) 0.09f else 1f)
             dustMesh.draw(GLES30.GL_POINTS)
             GLES30.glDepthMask(true)
         }
-    }
-
-    private fun drawHelicalVelocityStreaks(sunPos: Vec3, hdrScale: Float) {
-        GLES30.glEnable(GLES30.GL_BLEND)
-        GLES30.glBlendFunc(GLES30.GL_ONE, GLES30.GL_ONE)
-        GLES30.glDepthMask(false)
-        GLES30.glLineWidth(2.0f)
-        val hd = AstrophysicsEngine.HELIX_DIR
-        streakProg.use()
-        streakProg.setMat4("uMvp", vpM)
-        streakProg.setVec3("uAnchorPos", sunPos.x, sunPos.y, sunPos.z)
-        streakProg.setVec3("uHelixDir", hd.x, hd.y, hd.z)
-        streakProg.setFloat("uTime", elapsedSec)
-        streakProg.setFloat("uHdrScale", hdrScale)
-        streakMesh.draw(GLES30.GL_LINES)
-        GLES30.glDepthMask(true)
-    }
-
-    private fun drawHeliosphereBowShock(sunPos: Vec3, hdrScale: Float) {
-        val hd = AstrophysicsEngine.HELIX_DIR
-        // Rotate local +Y axis to align with HELIX_DIR
-        val up = Vec3(0f, 1f, 0f)
-        val axis = cross(up, hd)
-        val axisLen = axis.length()
-        val angleDeg = (acos((up.y * hd.y).coerceIn(-1f, 1f).toDouble()) * 180.0 / PI).toFloat()
-
-        Matrix.setIdentityM(modelM, 0)
-        Matrix.translateM(modelM, 0, sunPos.x, sunPos.y, sunPos.z)
-        if (axisLen > 1e-4f) {
-            Matrix.rotateM(modelM, 0, angleDeg, axis.x / axisLen, axis.y / axisLen, axis.z / axisLen)
-        }
-        Matrix.multiplyMM(mvpM, 0, vpM, 0, modelM, 0)
-
-        GLES30.glDisable(GLES30.GL_CULL_FACE)
-        GLES30.glEnable(GLES30.GL_BLEND)
-        GLES30.glBlendFunc(GLES30.GL_ONE, GLES30.GL_ONE)
-        GLES30.glDepthMask(false)
-        bowShockProg.use()
-        bowShockProg.setMat4("uMvp", mvpM)
-        bowShockProg.setFloat("uTime", elapsedSec)
-        bowShockProg.setFloat("uHdrScale", hdrScale)
-        bowShockMesh.draw()
-        GLES30.glDepthMask(true)
     }
 
     private fun drawVolumetricOrbitsOrHelix(
@@ -990,33 +971,31 @@ class CosmosGlRenderer(
         camX: Float,
         camY: Float,
         camZ: Float,
-        hdrScale: Float
+        hdrScale: Float,
+        tanHalfFov: Float
     ) {
         GLES30.glDisable(GLES30.GL_CULL_FACE)
         GLES30.glEnable(GLES30.GL_BLEND)
-        GLES30.glBlendFunc(GLES30.GL_ONE, GLES30.GL_ONE)
         GLES30.glDepthMask(false)
-        ribbonProg.use()
-        ribbonProg.setMat4("uMvp", vpM)
-        ribbonProg.setFloat("uTime", elapsedSec)
-        ribbonProg.setFloat("uHdrScale", hdrScale)
-
         if (helical) {
-            // Sliding-window cached 920-day 3D plasma corkscrew wakes (>95% faster CPU than per-frame full VSOP87 rebuild!)
-            val segs = if (isSoftwareGpu) 160 else 320
-            val helicalIds = listOf(
-                CelestialBodyId.SUN,
-                CelestialBodyId.MERCURY,
-                CelestialBodyId.VENUS,
-                CelestialBodyId.EARTH,
-                CelestialBodyId.MARS,
-                CelestialBodyId.JUPITER,
-                CelestialBodyId.SATURN,
-                CelestialBodyId.URANUS,
-                CelestialBodyId.NEPTUNE
-            )
-            for (id in helicalIds) {
-                val spec = SolarCatalog.byId.getValue(id)
+            GLES30.glBlendFunc(GLES30.GL_ONE, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+            helixProg.use()
+            helixProg.setMat4("uMvp", vpM)
+            helixProg.setFloat("uHdrScale", hdrScale)
+            helixProg.setFloat("uRange", (camTarget - Vec3(camX, camY, camZ)).length().coerceAtLeast(1f))
+            val height = hdrPipeline.renderHeight.coerceAtLeast(2)
+            val halfPx = max(2.6f, min(height, hdrPipeline.renderWidth) / 240f)
+            val angularWidth = 2f * tanHalfFov * halfPx / height
+            for (spec in SolarCatalog.planets) {
+                val id = spec.id
+                val samples = when (id) {
+                    CelestialBodyId.MOON -> continue
+                    CelestialBodyId.SUN -> 32
+                    CelestialBodyId.MERCURY -> 640
+                    CelestialBodyId.VENUS, CelestialBodyId.EARTH -> 320
+                    else -> 160
+                }
+                val segs = if (isSoftwareGpu) samples / 2 else samples
                 val livePos = bodyWorldPositions.getValue(id)
                 val pointCount = helicalTrailCache.fillTrailPoints(
                     id = id,
@@ -1027,12 +1006,7 @@ class CosmosGlRenderer(
                     livePos = livePos,
                     outPoints4 = helicalPointsBuf
                 )
-                val baseW = when (id) {
-                    CelestialBodyId.SUN -> 4.6f
-                    CelestialBodyId.JUPITER, CelestialBodyId.SATURN -> 3.0f
-                    CelestialBodyId.EARTH -> 2.6f
-                    else -> 2.1f
-                }
+                HelixCamera.packHistory(helicalPointsBuf, pointCount, trueScale)
                 val vertCount = GlGeometry.uploadRibbonFromPoints(
                     mesh = sharedRibbonMesh,
                     points4 = helicalPointsBuf,
@@ -1040,21 +1014,24 @@ class CosmosGlRenderer(
                     camX = camX,
                     camY = camY,
                     camZ = camZ,
-                    baseHalfWidth = baseW,
-                    taperTail = true,
-                    outScratch = ribbonVertsScratch
+                    baseHalfWidth = angularWidth,
+                    taperTail = false,
+                    outScratch = ribbonVertsScratch,
+                    angularWidth = true
                 )
-                ribbonProg.setFloat("uHead", 1.0f)
-                ribbonProg.setFloat("uClosed", 0f)
-                ribbonProg.setFloat("uEnergy", 1.0f)
-                ribbonProg.setVec3("uColor", spec.accentColor.red, spec.accentColor.green, spec.accentColor.blue)
-                ribbonProg.setFloat("uOpacity", if (id == CelestialBodyId.SUN) 1.35f else 1.15f)
+                val color = spec.accentColor
+                helixProg.setVec3("uColor", color.red * color.red, color.green * color.green, color.blue * color.blue)
+                helixProg.setFloat("uSolar", if (id == CelestialBodyId.SUN) 1f else 0f)
                 GLES30.glBindVertexArray(sharedRibbonMesh.vao)
                 GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, vertCount)
                 GLES30.glBindVertexArray(0)
             }
-            helicalTrailCache.commitFrame(epochMs)
         } else {
+            GLES30.glBlendFunc(GLES30.GL_ONE, GLES30.GL_ONE)
+            ribbonProg.use()
+            ribbonProg.setMat4("uMvp", vpM)
+            ribbonProg.setFloat("uTime", elapsedSec)
+            ribbonProg.setFloat("uHdrScale", hdrScale)
             val epochLong = epochMs.toLong()
             if (kotlin.math.abs(epochLong - lastOrbitRebuildEpoch) > 365L * 86_400_000L * 4) {
                 rebuildStaticOrbits(epochLong, trueScale)

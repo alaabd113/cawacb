@@ -40,7 +40,8 @@ fun CinemaControls(
 ) {
     var guides by remember { mutableStateOf(false) }
     val space = state.mode == CosmosMode.SPACE
-    val canFrame = space || state.mode == CosmosMode.BLACK_HOLE
+    val helix = state.mode == CosmosMode.HELICAL
+    val canFrame = space || helix || state.mode == CosmosMode.BLACK_HOLE
     val shape = RoundedCornerShape(32.dp)
     Box(Modifier.fillMaxSize()) {
         if (guides) Canvas(Modifier.fillMaxSize()) {
@@ -75,14 +76,16 @@ fun CinemaControls(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            if (space) {
+            if (space || helix) {
                 IconButton(onClick = onPlay, modifier = Modifier.testTag("cinema_play")) {
                     Icon(if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                         stringResource(if (state.isPlaying) R.string.action_pause else R.string.action_play),
                         tint = StarlightInk)
                 }
                 IconButton(onClick = onOrbit, modifier = Modifier.testTag("cinema_orbit")) {
-                    Icon(Icons.Rounded.Refresh, "دوران الكاميرا حول الكوكب",
+                    if (helix) Text(if (state.helixTunnel) "بانوراما" else "نفق", color = AstralCyan,
+                        style = MaterialTheme.typography.labelMedium)
+                    else Icon(Icons.Rounded.Refresh, "دوران الكاميرا حول الكوكب",
                         tint = if (state.cinemaOrbit) ChampagneGold else NebulaSlate)
                 }
             }

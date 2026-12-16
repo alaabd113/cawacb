@@ -24,8 +24,9 @@ In **الإعدادات → فائقة**, enable **خرائط 8K عند التق
 The detail path requires a hardware renderer, a GL texture limit of at least 2048 and a JVM heap limit of at least 256 MiB. The quality badge counts base uploads. 8K describes the source map width. The internal framebuffer adapts to load, up to 2560 pixels on its longest edge in Ultra Space mode on eligible devices.
 
 ### 2. Helical Solar Vortex (`الحلزونية`)
-- Visualizes the Solar System's **230 km/s (828,000 km/h)** trajectory toward the Solar Apex (Vega) using **3D volumetric camera-facing plasma ribbons** backed by a sliding-window cache (`HelicalTrailCache`). The Sun follows a linear trajectory in this visualization.
-- Includes a glowing **Heliosphere Bow-Shock** paraboloid, galactic velocity star-streaks, automatic cinematic vortex speed (`30 days/sec`), and a live distance-traveled telemetry HUD.
+- **بانوراما** frames 920 days of orbital history. **نفق** travels along the solar axis in a three-second camera move. Drag to take over, pinch to track the selected body and double-tap to restore automatic framing. Cinema mode has shot, lens, exposure, pause and capture controls.
+- Trails use subpixel edge smoothing and premultiplied alpha. Gold ticks on the Sun’s path are 30 simulated days apart. Toggle **وهج خفيف** to switch off the solar halo and bloom here without changing the other scenes.
+- The Sun drifts linearly along an illustrative axis. The display uses a 230 km/s speed estimate for telemetry. In the default artistic view the historical solar displacement is scaled to 48% and body sizes are exaggerated. The orbital-distance setting bypasses this extra compression. Neither view integrates the Sun’s Galactic orbit.
 
 ### 3. Kerr Black Hole Laboratory (`الثقب الأسود`)
 - Fullscreen **OpenGL ES 3.0 geodesic ray-marcher** with volumetric 3D accretion torus, asymmetric Doppler beaming, lensed disk images, optional relativistic polar jets, and precessing **Star S2** rosette orbit.

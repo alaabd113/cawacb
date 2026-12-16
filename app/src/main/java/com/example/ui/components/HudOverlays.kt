@@ -20,7 +20,8 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.absoluteOffset
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -40,6 +41,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -88,7 +92,8 @@ fun ProjectedLabelsOverlay(
             val pxY = (lbl.yNorm * maxPxH).roundToInt()
             Box(
                 modifier = Modifier
-                    .offset { IntOffset((pxX - 54).coerceIn(8, (maxPxW - 140).toInt().coerceAtLeast(8)), pxY.coerceIn(24, (maxPxH - 60).toInt().coerceAtLeast(24))) }
+                    .align(AbsoluteAlignment.TopLeft)
+                    .absoluteOffset { IntOffset((pxX - 54).coerceIn(8, (maxPxW - 140).toInt().coerceAtLeast(8)), pxY.coerceIn(24, (maxPxH - 60).toInt().coerceAtLeast(24))) }
                     .then(
                         if (!lbl.isSubtle) {
                             Modifier
@@ -229,45 +234,60 @@ fun TelemetryInfoCard(
 @Composable
 fun HelicalVortexHudCard(
     state: CosmosUiState,
+    onShot: (Boolean) -> Unit,
+    onGlow: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val ht = state.helicalTelemetry
+    var expanded by remember { mutableStateOf(false) }
     LuxuryGlassPanel(
-        modifier = modifier
-            .widthIn(min = 225.dp, max = 285.dp)
-            .testTag("helical_vortex_hud"),
+        modifier = modifier.widthIn(max = 266.dp).testTag("helical_vortex_hud"),
         shape = RoundedCornerShape(18.dp),
         borderColor = HairlineCyan,
-        contentPadding = PaddingValues(11.dp)
+        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Column {
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                    .clickable { expanded = !expanded }.defaultMinSize(minHeight = 40.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(
-                    text = "الدوّامة الحلزونية الشمسية",
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                    color = ChampagneGold
-                )
-                Text(
-                    text = "230 كم/ث",
-                    fontFamily = JetBrainsMonoFontFamily,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = AstralCyan
-                )
+                Text("رحلة الشمس", color = ChampagneGold, style = MaterialTheme.typography.titleSmall)
+                Text("920 يومًا", color = AstralCyanSoft, style = MaterialTheme.typography.labelMedium)
+                Icon(Icons.Rounded.ExpandMore, "تفاصيل المسار",
+                    Modifier.rotate(if (expanded) 180f else 0f), tint = StarlightInk)
             }
-            TelemetryRow("السرعة المجرية", ht.galacticSpeedKmh, AstralCyanSoft)
-            TelemetryRow("مسار الشمس", ht.apexTargetAr, ChampagneGold)
-            TelemetryRow(
-                "المسافة المقطوعة",
-                com.example.domain.AstrophysicsEngine.formatKmAr(ht.distanceTraveledKm),
-                AccretionGlow
-            )
-            TelemetryRow("السنة المجرية", ht.galacticYearAr, StarlightInk)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                HelixOption("بانوراما", !state.helixTunnel, "helix_panorama", Modifier.weight(1f)) { onShot(false) }
+                HelixOption("نفق", state.helixTunnel, "helix_tunnel", Modifier.weight(1f)) { onShot(true) }
+                HelixOption(if (state.helixGlow) "وهج خفيف" else "بلا وهج",
+                    state.helixGlow, "helix_glow", Modifier.weight(1.2f), onGlow)
+            }
+            AnimatedVisibility(expanded) {
+                Column(Modifier.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    TelemetryRow("السرعة المجرية", ht.galacticSpeedKmh, AstralCyanSoft)
+                    TelemetryRow("المسافة المقطوعة",
+                        com.example.domain.AstrophysicsEngine.formatKmAr(ht.distanceTraveledKm), AccretionGlow)
+                    TelemetryRow("السنة المجرية", ht.galacticYearAr, StarlightInk)
+                    Text("كل علامة ذهبية تمثّل 30 يومًا. حركة الشمس خطّية تقريبية." +
+                        if (state.settings.trueScale) "" else " المسافات مضغوطة للعرض.",
+                        color = AstralCyanSoft, style = MaterialTheme.typography.bodySmall)
+                }
+            }
         }
+    }
+}
+
+@Composable
+private fun HelixOption(title: String, active: Boolean, tag: String, modifier: Modifier, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(12.dp)
+    Box(modifier.defaultMinSize(minHeight = 48.dp).clip(shape)
+        .background(if (active) AstralCyan.copy(alpha = 0.12f) else Color.Transparent)
+        .border(1.dp, if (active) HairlineCyan else HairlineLight, shape)
+        .testTag(tag).clickable(onClick = onClick),
+        contentAlignment = Alignment.Center) {
+        Text(title, color = if (active) AstralCyan else StarlightInk, style = MaterialTheme.typography.labelMedium)
     }
 }
 

@@ -227,7 +227,7 @@ fun CosmosScreen(
                             }
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 if (state.mode == CosmosMode.HELICAL) {
-                                    HelicalVortexHudCard(state = state)
+                                    HelicalVortexHudCard(state, viewModel::selectHelixShot, viewModel::toggleHelixGlow)
                                 }
                                 if (state.mode == CosmosMode.EARTH_SKY) {
                                     EarthSkyHudCard(
@@ -253,7 +253,7 @@ fun CosmosScreen(
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             when (state.mode) {
-                                CosmosMode.HELICAL -> HelicalVortexHudCard(state = state)
+                                CosmosMode.HELICAL -> HelicalVortexHudCard(state, viewModel::selectHelixShot, viewModel::toggleHelixGlow)
                                 CosmosMode.EARTH_SKY -> EarthSkyHudCard(
                                     state = state,
                                     onToggleGyro = {
@@ -321,7 +321,10 @@ fun CosmosScreen(
                     onCapture = ::captureScene,
                     onPlay = viewModel::togglePlay,
                     onLens = viewModel::cycleCinemaLens,
-                    onOrbit = viewModel::toggleCinemaOrbit,
+                    onOrbit = {
+                        if (state.mode == CosmosMode.HELICAL) viewModel.selectHelixShot(!state.helixTunnel)
+                        else viewModel.toggleCinemaOrbit()
+                    },
                     onExposure = viewModel::cycleCinemaExposure,
                     onExit = viewModel::toggleCinemaMode
                 )

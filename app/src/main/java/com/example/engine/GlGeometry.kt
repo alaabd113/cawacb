@@ -423,7 +423,8 @@ object GlGeometry {
         camZ: Float,
         baseHalfWidth: Float,
         taperTail: Boolean,
-        outScratch: FloatArray
+        outScratch: FloatArray,
+        angularWidth: Boolean = false
     ): Int {
         if (pointCount < 2) return 0
         var outIdx = 0
@@ -457,8 +458,8 @@ object GlGeometry {
             }
 
             // Distance-adaptive half-width so ribbon always looks lush & substantial, tapering elegantly toward tail
-            val distBoost = (vLen * 0.0042f).coerceIn(0.45f, 3.6f)
-            val widthFactor = if (taperTail) (0.28f + 0.92f * prog.pow(0.85f)) else 0.72f
+            val distBoost = if (angularWidth) vLen else (vLen * 0.0042f).coerceIn(0.45f, 3.6f)
+            val widthFactor = if (angularWidth) 1f else if (taperTail) (0.28f + 0.92f * prog.pow(0.85f)) else 0.72f
             val hw = baseHalfWidth * widthFactor * distBoost
 
             outScratch[outIdx++] = px - sx * hw
@@ -487,82 +488,6 @@ object GlGeometry {
         GLES30.glBufferSubData(GLES30.GL_ARRAY_BUFFER, 0, outIdx * 4, ribbonScratchBuf)
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
         return vertCount
-    }
-
-    /**
-     * Graceful 3D Heliosphere Bow-Shock Paraboloid shell aligned along +Y apex:
-     * pos(3), uv(2) where uv.y=0 at apex nose and uv.y=1 at trailing skirt.
-     */
-    fun createBowShockParaboloid(radSegs: Int = 48, rings: Int = 20): MeshVao {
-        val verts = FloatArray((radSegs + 1) * (rings + 1) * 5)
-        var vi = 0
-        for (j in 0..rings) {
-            val v = j.toFloat() / rings
-            // Paraboloid nose at y = +22, sweeping back to y = -135 with radius expanding smoothly
-            val radius = 95f * sqrt(v.coerceAtLeast(0.0005f))
-            val y = 24f - 150f * v * v
-            for (i in 0..radSegs) {
-                val u = i.toFloat() / radSegs
-                val ang = u * 2.0 * PI
-                verts[vi++] = (cos(ang) * radius).toFloat()
-                verts[vi++] = y
-                verts[vi++] = (sin(ang) * radius).toFloat()
-                verts[vi++] = u
-                verts[vi++] = v
-            }
-        }
-        val indices = IntArray(radSegs * rings * 6)
-        var ii = 0
-        for (j in 0 until rings) {
-            for (i in 0 until radSegs) {
-                val a = j * (radSegs + 1) + i
-                val b = a + radSegs + 1
-                indices[ii++] = a; indices[ii++] = b; indices[ii++] = a + 1
-                indices[ii++] = b; indices[ii++] = b + 1; indices[ii++] = a + 1
-            }
-        }
-        val vao = genVao(); val vbo = genBuf(); val ibo = genBuf()
-        GLES30.glBindVertexArray(vao)
-        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, vbo)
-        GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, verts.size * 4, GlUtils.createFloatBuffer(verts), GLES30.GL_STATIC_DRAW)
-        GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, ibo)
-        GLES30.glBufferData(GLES30.GL_ELEMENT_ARRAY_BUFFER, indices.size * 4, GlUtils.createIntBuffer(indices), GLES30.GL_STATIC_DRAW)
-        val stride = 5 * 4
-        GLES30.glEnableVertexAttribArray(0); GLES30.glVertexAttribPointer(0, 3, GLES30.GL_FLOAT, false, stride, 0)
-        GLES30.glEnableVertexAttribArray(1); GLES30.glVertexAttribPointer(1, 2, GLES30.GL_FLOAT, false, stride, 12)
-        GLES30.glBindVertexArray(0)
-        return MeshVao(vao, vbo, ibo, indices.size, true)
-    }
-
-    /**
-     * 3D Galactic Velocity Star-Streaks rushing backward opposite HELIX_DIR in Helical mode.
-     * Pairs of vertices (head, tail): baseOffset(3), isTail(1), seed(1) = 5 floats/vert.
-     */
-    fun createVelocityStreaks(streakCount: Int = 260): MeshVao {
-        val rng = Random(4207)
-        val data = FloatArray(streakCount * 2 * 5)
-        var idx = 0
-        for (i in 0 until streakCount) {
-            val ox = (rng.nextFloat() - 0.5f) * 900f
-            val oy = (rng.nextFloat() - 0.5f) * 900f
-            val oz = (rng.nextFloat() - 0.5f) * 900f
-            val seed = rng.nextFloat()
-            // Head vertex
-            data[idx++] = ox; data[idx++] = oy; data[idx++] = oz
-            data[idx++] = 0f; data[idx++] = seed
-            // Tail vertex
-            data[idx++] = ox; data[idx++] = oy; data[idx++] = oz
-            data[idx++] = 1f; data[idx++] = seed
-        }
-        val vao = genVao(); val vbo = genBuf()
-        GLES30.glBindVertexArray(vao)
-        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, vbo)
-        GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, data.size * 4, GlUtils.createFloatBuffer(data), GLES30.GL_STATIC_DRAW)
-        val stride = 5 * 4
-        GLES30.glEnableVertexAttribArray(0); GLES30.glVertexAttribPointer(0, 3, GLES30.GL_FLOAT, false, stride, 0)
-        GLES30.glEnableVertexAttribArray(1); GLES30.glVertexAttribPointer(1, 2, GLES30.GL_FLOAT, false, stride, 12)
-        GLES30.glBindVertexArray(0)
-        return MeshVao(vao, vbo, 0, streakCount * 2, false)
     }
 
     /** Flat XZ quad for volumetric glowing Milky Way core & spiral nebula disc: pos(3), uv(2). */

@@ -182,9 +182,8 @@ class AstrophysicsEngineTest {
                 livePos = liveEarth,
                 outPoints4 = buf
             )
-            cache.commitFrame(t)
 
-            assertEquals("Expected segs + 2 vertices", segs + 2, count)
+            assertEquals(if (frame == 0) segs + 1 else segs + 2, count)
             val tail = com.example.domain.Vec3(buf[0], buf[1], buf[2])
             val headIdx = (count - 1) * 4
             val head = com.example.domain.Vec3(buf[headIdx], buf[headIdx + 1], buf[headIdx + 2])

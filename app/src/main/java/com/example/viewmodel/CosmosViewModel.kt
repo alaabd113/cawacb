@@ -270,6 +270,14 @@ class CosmosViewModel(
         _uiState.update { it.copy(cinemaExposure = if (it.cinemaExposure == 1) -1 else it.cinemaExposure + 1) }
     }
 
+    fun selectHelixShot(tunnel: Boolean) {
+        _uiState.update { it.copy(helixTunnel = tunnel) }
+    }
+
+    fun toggleHelixGlow() {
+        _uiState.update { it.copy(helixGlow = !it.helixGlow) }
+    }
+
     fun toggleCinemaOrbit() {
         _uiState.update { it.copy(cinemaOrbit = !it.cinemaOrbit) }
     }

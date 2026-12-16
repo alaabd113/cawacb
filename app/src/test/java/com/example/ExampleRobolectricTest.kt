@@ -78,6 +78,14 @@ class ExampleRobolectricTest {
         assertTrue("Helical mode engages vortex speed >= 30d/s", viewModel.uiState.value.speedIndex >= 4)
         composeTestRule.onNodeWithTag("helical_vortex_hud").assertIsDisplayed()
 
+        composeTestRule.onNodeWithTag("helix_tunnel").performClick()
+        assertTrue(viewModel.uiState.value.helixTunnel)
+        composeTestRule.onNodeWithTag("helix_glow").performClick()
+        assertFalse(viewModel.uiState.value.helixGlow)
+        assertTrue(viewModel.uiState.value.settings.hdrBloom)
+        composeTestRule.onNodeWithTag("helix_panorama").performClick()
+        assertFalse(viewModel.uiState.value.helixTunnel)
+
         // Switch to Kerr Black Hole Lab mode (scroll horizontal mode bar first on compact screens)
         composeTestRule.onNodeWithTag("mode_black_hole").performScrollTo().performClick()
         assertEquals(CosmosMode.BLACK_HOLE, viewModel.uiState.value.mode)

@@ -372,6 +372,8 @@ data class CosmosUiState(
     val isPlaying: Boolean = true,
     val isReversed: Boolean = false,
     val speedIndex: Int = 2, // 1 day/sec feels alive & majestic immediately
+    val helixTunnel: Boolean = false,
+    val helixGlow: Boolean = true,
     val cinemaMode: Boolean = false,
     val cinemaFovDeg: Int = 48,
     val cinemaOrbit: Boolean = false,
