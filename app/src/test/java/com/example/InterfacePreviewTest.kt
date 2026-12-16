@@ -93,4 +93,14 @@ class InterfacePreviewTest {
         rule.onNodeWithTag("helix_tunnel").assertIsDisplayed()
         capture("helix")
     }
+
+    @Test @Config(qualifiers = "w360dp-h640dp-port-xhdpi")
+    fun compactLabKeepsActionsAboveDock() {
+        launch()
+        rule.onNodeWithTag("mode_black_hole").performScrollTo().performClick()
+        val dive = rule.onNodeWithTag("bh_dive_button").performScrollTo().assertIsDisplayed()
+        val controls = rule.onNodeWithTag("open_night").assertIsDisplayed()
+        check(dive.fetchSemanticsNode().boundsInRoot.bottom <= controls.fetchSemanticsNode().boundsInRoot.top)
+        capture("compact")
+    }
 }

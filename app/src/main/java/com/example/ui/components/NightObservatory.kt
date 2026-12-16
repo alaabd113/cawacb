@@ -56,8 +56,15 @@ fun NightObservatory(
     var library by rememberSaveable { mutableStateOf(false) }
     val now = rememberSaveable { System.currentTimeMillis() }
     val dates = remember(city, now) {
-        val fmt = SimpleDateFormat("EEE d MMM", Locale.forLanguageTag("ar")).apply { timeZone = TimeZone.getTimeZone(city.tzId) }
-        (0..6).map { fmt.format(Date(NightPlanner.window(city, now, it).first)) }
+        fun format(pattern: String) = SimpleDateFormat(pattern, Locale.forLanguageTag("ar")).apply {
+            timeZone = TimeZone.getTimeZone(city.tzId)
+        }
+        val weekday = format("EEE")
+        val date = format("d MMM")
+        (0..6).map {
+            val start = Date(NightPlanner.window(city, now, it).first)
+            (if (it == 0) "الليلة" else weekday.format(start)) to date.format(start)
+        }
     }
     val shape = RoundedCornerShape(20.dp)
     Box(Modifier.fillMaxSize().testTag("night_planner")
@@ -132,10 +139,22 @@ fun NightObservatory(
                         Spacer(Modifier.weight(1f))
                         Text("بتوقيت المدينة المحلي", color = NebulaSlate, style = MaterialTheme.typography.bodySmall)
                     }
-                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        dates.forEachIndexed { i, date ->
-                            LuxuryPillButton(if (i == 0) "الليلة · $date" else date, i == day, { day = i },
-                                minHeight = 42.dp, tag = "night_day_$i")
+                    BoxWithConstraints(Modifier.fillMaxWidth()) {
+                        val dayWidth = maxOf((maxWidth - 24.dp) / 7f, 49.dp * LocalDensity.current.fontScale)
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            dates.forEachIndexed { i, (weekday, date) ->
+                                val active = day == i
+                                Column(Modifier.width(dayWidth).heightIn(min = 56.dp).testTag("night_day_$i")
+                                    .consoleKey(RoundedCornerShape(14.dp), if (active) Finish.GOLD else Finish.STEEL,
+                                        active = active, onClick = { day = i }).padding(vertical = 6.dp),
+                                    verticalArrangement = Arrangement.Center,
+                                    horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Text(weekday, color = if (active) ObsidianDeep else StarlightInk,
+                                        style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                                    Text(date, color = if (active) ObsidianDeep else AstralCyanSoft,
+                                        style = MaterialTheme.typography.bodySmall, fontSize = 10.sp)
+                                }
+                            }
                         }
                     }
                     key(city.id, day) {

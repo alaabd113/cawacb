@@ -99,7 +99,7 @@ fun LuxuryDrawerHost(
                 .padding(horizontal = 10.dp, vertical = 10.dp)
                 .widthIn(max = 440.dp)
                 .fillMaxWidth()
-                .heightIn(max = 520.dp),
+                .heightIn(max = 548.dp),
             shape = RoundedCornerShape(24.dp),
             borderColor = if (isBh) HairlineAmber else HairlineGold,
             sheetTone = true,

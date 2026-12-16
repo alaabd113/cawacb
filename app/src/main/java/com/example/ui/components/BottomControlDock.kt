@@ -13,6 +13,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -100,18 +105,45 @@ fun BottomControlDock(
 
 @Composable
 internal fun BodyRail(state: CosmosUiState, select: (CelestialBodyId) -> Unit, modifier: Modifier = Modifier) {
-    Row(modifier.widthIn(max = 840.dp).horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        SolarCatalog.planets.forEach { spec ->
-            val active = state.selectedBody == spec.id
-            Column(Modifier.width(62.dp).testTag("body_${spec.id.name.lowercase()}")
-                .consoleKey(RoundedCornerShape(18.dp), if (active) Finish.INSET else Finish.GLASS,
-                    accent = spec.accentColor, active = active, onClick = { select(spec.id) })
-                .padding(vertical = 5.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                BodyGlyph(spec, Modifier.size(34.dp))
-                Text(spec.nameAr, color = if (active) AstralCyanSoft else StarlightInk,
-                    fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
-                    style = MaterialTheme.typography.labelMedium)
+    BoxWithConstraints(modifier.widthIn(max = 740.dp).fillMaxWidth()) {
+        val density = LocalDensity.current
+        val gap = with(density) { 6.dp.roundToPx() }
+        val minWidth = with(density) { (56.dp * fontScale.coerceAtLeast(1f)).roundToPx() }
+        val count = SolarCatalog.planets.size
+        val visible = ((constraints.maxWidth + gap) / (minWidth + gap)).coerceIn(1, count)
+        val cellPx = ((constraints.maxWidth + gap) / visible - gap).coerceAtLeast(1)
+        val cell = with(density) { cellPx.toDp() }
+        val scroll = rememberScrollState()
+        val index = SolarCatalog.planets.indexOfFirst { it.id == state.selectedBody }
+        LaunchedEffect(index, visible, cellPx) {
+            val stride = cellPx + gap
+            val first = (index - visible + 1).coerceAtLeast(0) * stride
+            val last = index.coerceAtLeast(0) * stride
+            scroll.scrollTo(scroll.value.coerceIn(first, last))
+        }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Row(Modifier.horizontalScroll(scroll), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                SolarCatalog.planets.forEach { spec ->
+                    val active = state.selectedBody == spec.id
+                    Column(Modifier.width(cell).testTag("body_${spec.id.name.lowercase()}")
+                        .consoleKey(RoundedCornerShape(18.dp), if (active) Finish.INSET else Finish.GLASS,
+                            accent = spec.accentColor, active = active, onClick = { select(spec.id) })
+                        .padding(vertical = 5.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        BodyGlyph(spec, Modifier.size(34.dp))
+                        Text(spec.nameAr, color = if (active) AstralCyanSoft else StarlightInk,
+                            fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
+                            style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+            }
+            if (visible < count) {
+                Canvas(Modifier.padding(top = 5.dp).width(70.dp).height(2.dp)) {
+                    val thumb = size.width * visible / count
+                    val x = (size.width - thumb) * (1f - scroll.value.toFloat() / scroll.maxValue.coerceAtLeast(1))
+                    val radius = CornerRadius(size.height / 2f)
+                    drawRoundRect(HairlineLight, cornerRadius = radius)
+                    drawRoundRect(ChampagneGold, Offset(x, 0f), Size(thumb, size.height), radius)
+                }
             }
         }
     }
@@ -121,11 +153,16 @@ internal fun BodyRail(state: CosmosUiState, select: (CelestialBodyId) -> Unit, m
 private fun SpeedSelector(modifier: Modifier, index: Int, select: (Int) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     val labels = listOf("زمن حقيقي", "ساعة", "يوم", "أسبوع", "30 يومًا")
+    val rates = listOf("1×", "ساعة/ث", "يوم/ث", "أسبوع/ث", "30 يوم/ث")
     Box(modifier) {
         Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("speed_selector")
             .consoleKey(material = Finish.INSET, accent = AstralCyanSoft, onClick = { expanded = true }),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-            Text(TimeSpeeds.options[index].label, style = MaterialTheme.typography.labelLarge, color = AstralCyanSoft)
+            BoxWithConstraints(Modifier.weight(1f, fill = false)) {
+                val compact = maxWidth < 65.dp * LocalDensity.current.fontScale
+                Text(if (compact) TimeSpeeds.options[index].label else rates[index],
+                    style = MaterialTheme.typography.labelLarge, color = AstralCyanSoft)
+            }
             Icon(Icons.Rounded.ExpandMore, "سرعة الزمن", Modifier.size(16.dp), tint = AstralCyanSoft)
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {

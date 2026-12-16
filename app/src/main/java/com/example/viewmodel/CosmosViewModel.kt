@@ -388,7 +388,7 @@ class CosmosViewModel(
     fun openDrawer(drawer: ActiveDrawer) {
         audio8D.triggerChime(600f)
         _uiState.update {
-            it.copy(activeDrawer = if (it.activeDrawer == drawer) ActiveDrawer.NONE else drawer)
+            it.copy(activeDrawer = if (it.activeDrawer == drawer) ActiveDrawer.NONE else drawer, toastMessage = null)
         }
     }
 

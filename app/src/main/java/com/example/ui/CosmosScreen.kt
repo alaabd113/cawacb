@@ -38,6 +38,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -204,6 +206,8 @@ fun CosmosScreen(
                 visible = state.settings.labels && !state.cinemaMode && exploring
             )
 
+            var dockHeight by remember { mutableStateOf(0) }
+
             // Layer 3 & 4: Luxury Top Command Bar + Floating Side HUDs (stacked cleanly without overlap)
             Column(
                 modifier = Modifier
@@ -270,7 +274,7 @@ fun CosmosScreen(
                     visible = !state.cinemaMode && exploring && state.activeDrawer == ActiveDrawer.NONE,
                     enter = fadeIn() + slideInVertically { it / 2 },
                     exit = fadeOut() + slideOutVertically { it / 2 },
-                    modifier = Modifier.align(Alignment.CenterHorizontally)
+                    modifier = Modifier.align(Alignment.CenterHorizontally).onSizeChanged { dockHeight = it.height }
                 ) {
                     BottomControlDock(
                         state = state,
@@ -337,9 +341,12 @@ fun CosmosScreen(
                 enter = fadeIn() + slideInVertically { -it },
                 exit = fadeOut() + slideOutVertically { -it },
                 modifier = Modifier
-                    .align(Alignment.TopCenter)
+                    .align(if (exploring && !state.cinemaMode && state.activeDrawer == ActiveDrawer.NONE)
+                        Alignment.BottomCenter else Alignment.TopCenter)
                     .statusBarsPadding()
-                    .padding(top = if (isWideScreen) 68.dp else 112.dp, start = 16.dp, end = 16.dp)
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = with(LocalDensity.current) { dockHeight.toDp() } + 8.dp,
+                        top = if (isWideScreen) 74.dp else 138.dp)
             ) {
                 state.toastMessage?.let { msg ->
                     Box(
