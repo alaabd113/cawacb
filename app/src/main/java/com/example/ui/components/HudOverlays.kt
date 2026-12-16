@@ -382,7 +382,7 @@ fun EarthSkyHudCard(
                     .fillMaxWidth()
                     .testTag("gyro_toggle_button")
                     .defaultMinSize(minHeight = 48.dp)
-                    .consoleKey(if (state.gyroscopeEnabled) Finish.INSET else Finish.STEEL,
+                    .consoleKey(RoundedCornerShape(12.dp), if (state.gyroscopeEnabled) Finish.INSET else Finish.STEEL,
                         AstralCyanSoft, state.gyroscopeEnabled, onClick = onToggleGyro)
                     .padding(horizontal = 10.dp, vertical = 7.dp),
                 horizontalArrangement = Arrangement.Center,
@@ -497,7 +497,7 @@ fun BlackHoleLabHudCard(
                         .weight(1f)
                         .testTag("bh_dive_button")
                         .defaultMinSize(minHeight = 48.dp)
-                        .consoleKey(if (state.blackHole.divingToHorizon) Finish.INSET else Finish.STEEL,
+                        .consoleKey(RoundedCornerShape(12.dp), if (state.blackHole.divingToHorizon) Finish.INSET else Finish.STEEL,
                             AccretionGlow, state.blackHole.divingToHorizon, onClick = onToggleDive)
                         .padding(horizontal = 8.dp, vertical = 7.dp),
                     horizontalArrangement = Arrangement.Center,
