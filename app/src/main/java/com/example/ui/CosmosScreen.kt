@@ -177,9 +177,9 @@ fun CosmosScreen(
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
-                .background(ObsidianVoid)
+                .then(if (enableGlSurface) Modifier.background(ObsidianVoid) else Modifier)
         ) {
-            val isWideScreen = maxWidth >= 700.dp
+            val isWideScreen = maxWidth >= 700.dp || (maxWidth >= 560.dp && maxHeight < 500.dp)
             val isCompactWidth = maxWidth < 480.dp || maxHeight < 500.dp
 
             // Layer 1: Full-Bleed Hardware-Accelerated OpenGL ES 3.0 Relativistic Viewport

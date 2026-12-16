@@ -55,33 +55,30 @@ fun CinemaControls(
         }
         Row(
             Modifier.align(Alignment.TopEnd).safeDrawingPadding().padding(12.dp)
-                .background(ObsidianGlass, shape).border(1.dp, HairlineGold, shape),
+                .finish(shape, Finish.GLASS, ChampagneGold).padding(5.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (space && detailReady) {
                 Text("8K", Modifier.padding(start = 16.dp), color = EmeraldStatus,
                     style = MaterialTheme.typography.labelLarge)
             }
-            IconButton(onClick = { guides = !guides }, modifier = Modifier.testTag("cinema_grid")) {
-                Icon(Icons.Rounded.GridOn, "شبكة التكوين", tint = if (guides) ChampagneGold else NebulaSlate)
-            }
-            IconButton(onClick = onExit, modifier = Modifier.testTag("exit_cinema_button")) {
-                Icon(Icons.Rounded.Visibility, stringResource(R.string.action_exit_cinema), tint = StarlightInk)
-            }
+            ConsoleIcon(Icons.Rounded.GridOn, "شبكة التكوين", "cinema_grid",
+                { guides = !guides }, active = guides, round = true)
+            ConsoleIcon(Icons.Rounded.Visibility, stringResource(R.string.action_exit_cinema),
+                "exit_cinema_button", onExit, round = true)
         }
         Row(
-            Modifier.align(Alignment.BottomCenter).safeDrawingPadding().padding(16.dp)
-                .background(ObsidianGlass, shape).border(1.dp, HairlineGold, shape)
+            Modifier.align(Alignment.BottomCenter).safeDrawingPadding().padding(8.dp)
+                .finish(shape, Finish.GLASS, ChampagneGold)
                 .padding(horizontal = 10.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             if (space || helix) {
-                IconButton(onClick = onPlay, modifier = Modifier.testTag("cinema_play")) {
-                    Icon(if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        stringResource(if (state.isPlaying) R.string.action_pause else R.string.action_play),
-                        tint = StarlightInk)
-                }
+                ConsoleIcon(if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                    stringResource(if (state.isPlaying) R.string.action_pause else R.string.action_play),
+                    "cinema_play", onPlay, active = state.isPlaying, round = true)
                 IconButton(onClick = onOrbit, modifier = Modifier.testTag("cinema_orbit")) {
                     if (helix) Text(if (state.helixTunnel) "بانوراما" else "نفق", color = AstralCyan,
                         style = MaterialTheme.typography.labelMedium)
@@ -95,7 +92,7 @@ fun CinemaControls(
                 modifier = Modifier.testTag("cinema_capture").size(54.dp).border(2.dp, ChampagneGold, CircleShape)
             ) {
                 Icon(Icons.Rounded.CameraAlt, stringResource(R.string.action_snapshot),
-                    modifier = Modifier.size(44.dp).background(if (saving) NebulaSlate else ChampagneBright, CircleShape)
+                    modifier = Modifier.size(44.dp).finish(CircleShape, if (saving) Finish.STEEL else Finish.GOLD)
                         .padding(10.dp), tint = ObsidianVoid)
             }
             if (canFrame) {

@@ -26,7 +26,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -62,14 +61,13 @@ import com.example.ui.theme.AccretionAmber
 import com.example.ui.theme.AccretionGlow
 import com.example.ui.theme.AstralCyan
 import com.example.ui.theme.AstralCyanSoft
-import com.example.ui.theme.ChampagneBright
 import com.example.ui.theme.ChampagneGold
 import com.example.ui.theme.HairlineAmber
 import com.example.ui.theme.HairlineGold
 import com.example.ui.theme.HairlineLight
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.NebulaSlate
-import com.example.ui.theme.StarlightInk
+import com.example.ui.theme.ObsidianDeep
 import java.util.Locale
 
 @Composable
@@ -128,22 +126,8 @@ fun LuxuryDrawerHost(
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                         color = if (isBh) AccretionGlow else ChampagneGold
                     )
-                    Box(
-                        modifier = Modifier
-                            .testTag("close_drawer_button")
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .background(Color(0x16FFFFFF))
-                            .clickable(onClick = onClose),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = stringResource(R.string.action_close),
-                            tint = StarlightInk,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
+                    ConsoleIcon(Icons.Rounded.Close, stringResource(R.string.action_close),
+                        "close_drawer_button", onClose, round = true)
                 }
                 HorizontalDivider(color = HairlineLight, thickness = 0.7.dp)
 
@@ -189,7 +173,7 @@ private fun StudioSheetContent(
     onApplyPreset: (StudioPreset) -> Unit,
     onUpdate: ((StudioConfig) -> StudioConfig) -> Unit
 ) {
-    LuxurySectionHeader("أنماط فاخرة جاهزة")
+    LuxurySectionHeader("إعدادات مسبقة")
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -316,29 +300,23 @@ private fun PlacesSheetContent(
             modifier = Modifier
                 .weight(1f)
                 .testTag("fly_to_city_button")
-                .defaultMinSize(minHeight = 46.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(ChampagneGold.copy(alpha = 0.22f))
-                .border(0.9.dp, HairlineGold, RoundedCornerShape(14.dp))
-                .clickable(onClick = onFlyToCity)
+                .defaultMinSize(minHeight = 48.dp)
+                .consoleKey(material = Finish.GOLD, onClick = onFlyToCity)
                 .padding(horizontal = 10.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(Icons.Rounded.FlightTakeoff, contentDescription = null, tint = ChampagneBright, modifier = Modifier.size(17.dp))
+            Icon(Icons.Rounded.FlightTakeoff, contentDescription = null, tint = ObsidianDeep, modifier = Modifier.size(17.dp))
             Spacer(Modifier.width(6.dp))
-            Text(stringResource(R.string.action_fly_location), style = MaterialTheme.typography.labelLarge, color = ChampagneBright)
+            Text(stringResource(R.string.action_fly_location), style = MaterialTheme.typography.labelLarge, color = ObsidianDeep)
         }
 
         Row(
             modifier = Modifier
                 .weight(1f)
                 .testTag("view_city_sky_button")
-                .defaultMinSize(minHeight = 46.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(AstralCyan.copy(alpha = 0.18f))
-                .border(0.9.dp, AstralCyan.copy(alpha = 0.58f), RoundedCornerShape(14.dp))
-                .clickable(onClick = onViewCitySky)
+                .defaultMinSize(minHeight = 48.dp)
+                .consoleKey(material = Finish.INSET, onClick = onViewCitySky)
                 .padding(horizontal = 10.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically

@@ -33,7 +33,6 @@ import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.RocketLaunch
 import androidx.compose.material.icons.rounded.ScreenRotation
-import androidx.compose.material.icons.rounded.Thermostat
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -283,10 +282,8 @@ fun HelicalVortexHudCard(
 @Composable
 private fun HelixOption(title: String, active: Boolean, tag: String, modifier: Modifier, onClick: () -> Unit) {
     val shape = RoundedCornerShape(12.dp)
-    Box(modifier.defaultMinSize(minHeight = 48.dp).clip(shape)
-        .background(if (active) AstralCyan.copy(alpha = 0.12f) else Color.Transparent)
-        .border(1.dp, if (active) HairlineCyan else HairlineLight, shape)
-        .testTag(tag).clickable(onClick = onClick),
+    Box(modifier.defaultMinSize(minHeight = 48.dp).testTag(tag)
+        .consoleKey(shape, if (active) Finish.INSET else Finish.STEEL, active = active, onClick = onClick),
         contentAlignment = Alignment.Center) {
         Text(title, color = if (active) AstralCyan else StarlightInk, style = MaterialTheme.typography.labelMedium)
     }
@@ -384,13 +381,9 @@ fun EarthSkyHudCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("gyro_toggle_button")
-                    .defaultMinSize(minHeight = 40.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(
-                        if (state.gyroscopeEnabled) AstralCyan.copy(alpha = 0.24f) else AstralCyan.copy(alpha = 0.12f)
-                    )
-                    .border(0.85.dp, HairlineCyan, RoundedCornerShape(12.dp))
-                    .clickable(onClick = onToggleGyro)
+                    .defaultMinSize(minHeight = 48.dp)
+                    .consoleKey(if (state.gyroscopeEnabled) Finish.INSET else Finish.STEEL,
+                        AstralCyanSoft, state.gyroscopeEnabled, onClick = onToggleGyro)
                     .padding(horizontal = 10.dp, vertical = 7.dp),
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically
@@ -503,14 +496,9 @@ fun BlackHoleLabHudCard(
                     modifier = Modifier
                         .weight(1f)
                         .testTag("bh_dive_button")
-                        .defaultMinSize(minHeight = 40.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(
-                            if (state.blackHole.divingToHorizon) AccretionAmber.copy(alpha = 0.34f)
-                            else AccretionAmber.copy(alpha = 0.16f)
-                        )
-                        .border(0.9.dp, HairlineAmber, RoundedCornerShape(12.dp))
-                        .clickable(onClick = onToggleDive)
+                        .defaultMinSize(minHeight = 48.dp)
+                        .consoleKey(if (state.blackHole.divingToHorizon) Finish.INSET else Finish.STEEL,
+                            AccretionGlow, state.blackHole.divingToHorizon, onClick = onToggleDive)
                         .padding(horizontal = 8.dp, vertical = 7.dp),
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically
@@ -528,11 +516,8 @@ fun BlackHoleLabHudCard(
                 Row(
                     modifier = Modifier
                         .testTag("bh_physics_button")
-                        .defaultMinSize(minHeight = 40.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(Color(0x14FFFFFF))
-                        .border(0.8.dp, HairlineLight, RoundedCornerShape(12.dp))
-                        .clickable(onClick = onOpenPhysicsSheet)
+                        .defaultMinSize(minHeight = 48.dp)
+                        .consoleKey(onClick = onOpenPhysicsSheet)
                         .padding(horizontal = 10.dp, vertical = 7.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {

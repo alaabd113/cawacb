@@ -14,7 +14,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -45,24 +44,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 @Composable
-internal fun BodyGlyph(spec: PlanetSpec, modifier: Modifier) {
-    Canvas(modifier) {
-        val ringed = spec.hasRings
-        val r = size.minDimension * (if (ringed) 0.28f else 0.42f)
-        val tint = spec.accentColor
-        fun ring(start: Float) = rotate(-24f) {
-            drawArc(tint.copy(alpha = 0.9f), start, 180f, false,
-                center - Offset(1.77f*r, 0.44f*r), Size(3.54f*r, 0.88f*r), style = Stroke(0.18f*r))
-        }
-        if (ringed) ring(180f)
-        drawCircle(Brush.radialGradient(listOf(Color.White, tint, tint.copy(alpha = 0.45f), ObsidianDeep),
-            center - Offset(r * 0.42f, r * 0.44f), r * 1.6f), r)
-        drawCircle(tint.copy(alpha = 0.52f), r, style = Stroke(0.55.dp.toPx()))
-        if (ringed) ring(0f)
-    }
-}
-
-@Composable
 fun NightObservatory(
     state: CosmosUiState, onObserve: (Observation) -> Unit,
     onSave: (Observation) -> Unit, onClose: () -> Unit
@@ -84,16 +65,14 @@ fun NightObservatory(
         .safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
         Column(Modifier.widthIn(max = 680.dp).fillMaxSize().padding(horizontal = 18.dp)) {
             Row(Modifier.fillMaxWidth().heightIn(min = 62.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.NightsStay, null, tint = ChampagneGold)
+                OrbitMark(Modifier.size(34.dp))
                 Spacer(Modifier.width(10.dp))
                 Text(if (library) "مواعيد الرصد" else "مرصد الليلة", Modifier.weight(1f),
                     style = MaterialTheme.typography.titleLarge, color = ChampagneBright)
                 TextButton(onClick = { library = !library }, modifier = Modifier.testTag("night_saved")) {
                     Text(if (library) "المخطّط" else "المحفوظة  ${state.savedNights.size}", color = AstralCyanSoft)
                 }
-                IconButton(onClick = onClose, modifier = Modifier.testTag("night_close")) {
-                    Icon(Icons.Rounded.Close, "إغلاق المرصد", tint = StarlightInk)
-                }
+                ConsoleIcon(Icons.Rounded.Close, "إغلاق المرصد", "night_close", onClose, round = true)
             }
             HorizontalDivider(color = HairlineLight)
             if (library) {
@@ -205,10 +184,9 @@ private fun NightChart(city: CityLocation, tracks: List<NightTrack>, saved: List
             tracks.forEachIndexed { i, line ->
                 val body = SolarCatalog.byId.getValue(line.body)
                 val shape = RoundedCornerShape(16.dp)
-                Column(Modifier.width(cellWidth).clip(shape)
-                    .background(if (target == i) body.accentColor.copy(alpha = 0.14f) else Color(0x0AFFFFFF))
-                    .border(1.dp, if (target == i) body.accentColor else HairlineLight, shape)
-                    .testTag("night_body_${line.body.name}").clickable { target = i }.padding(vertical = 7.dp),
+                Column(Modifier.width(cellWidth).testTag("night_body_${line.body.name}")
+                    .consoleKey(shape, if (target == i) Finish.INSET else Finish.STEEL,
+                        body.accentColor, target == i, onClick = { target = i }).padding(vertical = 7.dp),
                     horizontalAlignment = Alignment.CenterHorizontally) {
                     BodyGlyph(body, Modifier.size(32.dp))
                     Text(body.nameAr, color = StarlightInk, style = MaterialTheme.typography.labelMedium)
@@ -250,16 +228,14 @@ private fun NightChart(city: CityLocation, tracks: List<NightTrack>, saved: List
         }
     }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Button(onClick = { onObserve(item) }, enabled = point.suitable,
-            modifier = Modifier.weight(1f).heightIn(min = 52.dp).testTag("night_observe"),
-            colors = ButtonDefaults.buttonColors(containerColor = ChampagneGold, contentColor = ObsidianVoid)) {
-            Text("افتح السماء في هذا الموعد", fontWeight = FontWeight.Bold)
+        Box(Modifier.weight(1f).heightIn(min = 52.dp).testTag("night_observe")
+            .consoleKey(material = Finish.GOLD, enabled = point.suitable, onClick = { onObserve(item) }),
+            contentAlignment = Alignment.Center) {
+            Text("افتح السماء في هذا الموعد", color = ObsidianDeep, fontWeight = FontWeight.Bold)
         }
-        FilledTonalIconButton(onClick = { onSave(item) }, enabled = point.suitable || chosen,
-            modifier = Modifier.size(52.dp).testTag("night_bookmark")) {
-            Icon(if (chosen) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
-                if (chosen) "إزالة الموعد" else "حفظ الموعد")
-        }
+        ConsoleIcon(if (chosen) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+            if (chosen) "إزالة الموعد" else "حفظ الموعد", "night_bookmark", { onSave(item) },
+            active = chosen, enabled = point.suitable || chosen, modifier = Modifier.size(52.dp))
     }
     Text("اسحب على المنحنى لتغيير الوقت كل 10 دقائق. يضيء المسار عندما يبلغ ارتفاع الجرم 10° على الأقل وتكون الشمس 6° أو أكثر تحت الأفق. هذا تقدير هندسي لا يشمل الغيوم أو التلوّث الضوئي.",
         style = MaterialTheme.typography.bodySmall, color = NebulaSlate, modifier = Modifier.padding(bottom = 18.dp))

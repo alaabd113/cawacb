@@ -4,7 +4,6 @@ import android.os.SystemClock
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
@@ -48,16 +47,13 @@ fun VoyageControls(voyage: Voyage, toggle: () -> Unit, seek: (Int) -> Unit, clos
         Box(Modifier.fillMaxSize().background(ObsidianVoid.copy(alpha = cut.coerceIn(0f, 1f))))
         Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            IconButton(close, Modifier.testTag("voyage_exit").background(ObsidianGlass, CircleShape)) {
-                Icon(Icons.Rounded.Close, "العودة للاستكشاف", tint = StarlightInk)
-            }
+            ConsoleIcon(Icons.Rounded.Close, "العودة للاستكشاف", "voyage_exit", close, round = true)
             Spacer(Modifier.width(12.dp))
             Text("COSMOS  IX    /    0${current.ordinal + 1}", color = ChampagneGold,
                 fontFamily = SpaceGroteskFontFamily, fontWeight = FontWeight.Bold, letterSpacing = 2.sp, fontSize = 12.sp)
             Spacer(Modifier.weight(1f))
-            IconButton(capture, Modifier.background(ObsidianGlass, CircleShape), enabled = !saving) {
-                Icon(Icons.Rounded.CameraAlt, "حفظ اللقطة", tint = ChampagneGold)
-            }
+            ConsoleIcon(Icons.Rounded.CameraAlt, "حفظ اللقطة", "voyage_capture", capture,
+                enabled = !saving, round = true)
         }
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
             .background(Brush.verticalGradient(listOf(Color.Transparent, ObsidianVoid.copy(alpha = 0.93f))))
@@ -85,14 +81,12 @@ fun VoyageControls(voyage: Voyage, toggle: () -> Unit, seek: (Int) -> Unit, clos
                 IconButton({ seek(current.ordinal - 1) }, enabled = current.ordinal != 0) {
                     Icon(Icons.Rounded.SkipNext, "المحطة السابقة", tint = if (current.ordinal == 0) NebulaSlate else StarlightInk)
                 }
-                FilledIconButton(toggle, Modifier.size(52.dp).testTag("voyage_play"),
-                    colors = IconButtonDefaults.filledIconButtonColors(containerColor = ChampagneGold)) {
-                    Icon(when {
-                        finished -> Icons.Rounded.Replay
-                        voyage.playing -> Icons.Rounded.Pause
-                        else -> Icons.Rounded.PlayArrow
-                    }, if (finished) "إعادة الرحلة" else if (voyage.playing) "إيقاف" else "متابعة", tint = ObsidianVoid)
-                }
+                ConsoleIcon(when {
+                    finished -> Icons.Rounded.Replay
+                    voyage.playing -> Icons.Rounded.Pause
+                    else -> Icons.Rounded.PlayArrow
+                }, if (finished) "إعادة الرحلة" else if (voyage.playing) "إيقاف" else "متابعة",
+                    "voyage_play", toggle, gold = true, round = true, modifier = Modifier.size(54.dp))
                 IconButton({ seek(current.ordinal + 1) }, enabled = current != Chapter.KERR) {
                     Icon(Icons.Rounded.SkipPrevious, "المحطة التالية", tint = if (current == Chapter.KERR) NebulaSlate else StarlightInk)
                 }
