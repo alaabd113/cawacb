@@ -88,7 +88,7 @@ fun TopCommandBar(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Luxury Brand Pill with Live UTC Clock & 8K HDR Chip
+            // Luxury Brand Pill with Live UTC Clock & texture progress
             LuxuryGlassPanel(
                 shape = RoundedCornerShape(999.dp),
                 borderColor = HairlineGold,
@@ -123,7 +123,7 @@ fun TopCommandBar(
                                 color = ChampagneGold
                             )
                             Spacer(Modifier.width(6.dp))
-                            val texChip = if (state.texturesLoadedCount < state.texturesTotalCount && state.texturesLoadedCount > 0) {
+                            val texChip = if (state.texturesLoadedCount < state.texturesTotalCount) {
                                 "${state.settings.quality.badge} ${state.texturesLoadedCount}/${state.texturesTotalCount}"
                             } else {
                                 "${state.settings.quality.badge} ✓"

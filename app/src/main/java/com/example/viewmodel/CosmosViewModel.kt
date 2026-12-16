@@ -1,12 +1,10 @@
 package com.example.viewmodel
 
 import android.app.Application
-import android.graphics.Bitmap
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.audio.SpatialAudio8DEngine
 import com.example.data.PlanetTexKey
-import com.example.data.PlanetTextureLoader
 import com.example.data.PreferencesRepository
 import com.example.data.WeatherRepository
 import com.example.domain.ActiveDrawer
@@ -41,7 +39,6 @@ class CosmosViewModel(
 ) : AndroidViewModel(application) {
 
     private val weatherRepo = WeatherRepository()
-    private val textureLoader = PlanetTextureLoader()
     private val prefsRepo = PreferencesRepository(application.applicationContext)
     val audio8D = SpatialAudio8DEngine()
 
@@ -63,7 +60,6 @@ class CosmosViewModel(
     val projectedLabels: StateFlow<List<ProjectedLabel>> = _projectedLabels.asStateFlow()
 
     private var toastJob: Job? = null
-    private var texturesStarted = false
     private var lastSkyRefreshMs = 0L
 
     init {
@@ -134,22 +130,8 @@ class CosmosViewModel(
         }
     }
 
-    fun startStreamingNasaTextures(onTextureReady: (PlanetTexKey, Bitmap) -> Unit) {
-        if (texturesStarted) return
-        texturesStarted = true
-        val keys = PlanetTexKey.entries
-        _uiState.update { it.copy(texturesTotalCount = keys.size, texturesLoadedCount = 0) }
-        viewModelScope.launch {
-            for (key in keys) {
-                launch {
-                    val bmp = textureLoader.loadTextureBitmap(key)
-                    if (bmp != null) {
-                        onTextureReady(key, bmp)
-                    }
-                    _uiState.update { it.copy(texturesLoadedCount = it.texturesLoadedCount + 1) }
-                }
-            }
-        }
+    fun onTextureProgress(uploaded: Int) {
+        _uiState.update { it.copy(texturesTotalCount = PlanetTexKey.entries.size, texturesLoadedCount = uploaded) }
     }
 
     fun onRendererTelemetry(

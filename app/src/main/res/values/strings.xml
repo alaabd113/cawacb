@@ -1,7 +1,7 @@
 <resources>
     <string name="app_name">Cosmos IX</string>
     <string name="brand_title">COSMOS IX</string>
-    <string name="brand_subtitle">محرك الفضاء النسبي 8K · صوت مكاني 8D</string>
+    <string name="brand_subtitle">محرك الفضاء النسبي · صوت مكاني 8D</string>
     <string name="mode_space">الفضاء</string>
     <string name="mode_helical">الحلزوني</string>
     <string name="mode_earth">سماؤك الآن</string>
@@ -36,5 +36,5 @@
     <string name="toast_snapshot_failed">تعذّر حفظ اللقطة الفضائية</string>
     <string name="toast_audio_active">الصوت المكاني 8D (HRTF) نشط — يُنصح بالسماعات</string>
     <string name="toast_audio_muted">تم إيقاف الصوت المكاني 8D</string>
-    <string name="credits_textures">ملمس الكواكب: Solar System Scope، solarsystemscope.com/textures، رخصة CC BY 4.0</string>
+    <string name="credits_textures">خرائط الكواكب (مع قصّ وتصغير): Solar System Scope، solarsystemscope.com/textures، رخصة CC BY 4.0</string>
 </resources>

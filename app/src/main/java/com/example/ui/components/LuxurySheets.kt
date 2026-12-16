@@ -68,6 +68,7 @@ import com.example.ui.theme.HairlineAmber
 import com.example.ui.theme.HairlineGold
 import com.example.ui.theme.HairlineLight
 import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.NebulaSlate
 import com.example.ui.theme.StarlightInk
 import java.util.Locale
 
@@ -231,9 +232,9 @@ private fun StudioSheetContent(
         onValueChange = { v -> onUpdate { it.copy(visualSpin = v) } }
     )
 
-    LuxurySectionHeader("التفاصيل المجهرية والغلاف الجوي 8K")
+    LuxurySectionHeader("التفاصيل المجهرية والغلاف الجوي")
     LuxurySliderRow(
-        title = "عمق التضاريس والفوهات 8K",
+        title = "عمق التضاريس والفوهات",
         subtitle = "تفاصيل فائقة الحدة عند الاقتراب",
         value = studio.reliefDepth,
         valueRange = 0f..2.5f,
@@ -445,6 +446,16 @@ private fun SettingsSheetContent(
         }
     }
 
+    LuxuryToggleRow(
+        "خرائط 8K عند التقريب",
+        checked = settings.detailMaps,
+        onCheckedChange = { enabled -> onUpdate { it.copy(detailMaps = enabled) } }
+    )
+    Text(
+        text = "تعمل بالجودة الفائقة على الأجهزة المدعومة. تنزيل حتى 24 ميغابايت لكل خريطة، بما فيها عبر بيانات الهاتف.",
+        style = MaterialTheme.typography.bodySmall,
+        color = NebulaSlate
+    )
     LuxurySliderRow(
         title = "التعريض السينمائي (HDR Exposure)",
         value = settings.exposure,

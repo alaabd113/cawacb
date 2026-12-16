@@ -220,7 +220,7 @@ object CityCatalog {
 }
 
 enum class StudioPreset(val labelAr: String) {
-    REALISTIC_8K("واقعي 8K"),
+    REALISTIC_8K("واقعي"),
     CINEMA_HDR("سينمائي HDR"),
     EXTREME_RELIEF("تضاريس قصوى"),
     STYLIZED_RINGS("تفلطح وحلقات")
@@ -257,15 +257,16 @@ enum class RenderQuality(
     val bhMaxSteps: Int,
     val bloomEnabled: Boolean
 ) {
-    ULTRA_8K("فائقة (8K Ultra)", "8K HDR", 1.0f, 108, true),
-    HIGH_4K("عالية (4K)", "4K HDR", 0.85f, 88, true),
-    BALANCED("متوسطة", "HD+", 0.70f, 68, true),
+    ULTRA_8K("فائقة", "Ultra", 1.0f, 108, true),
+    HIGH_4K("عالية", "High", 0.85f, 88, true),
+    BALANCED("متوسطة", "Med", 0.70f, 68, true),
     ECO("اقتصادية", "ECO", 0.55f, 52, false)
 }
 
 data class EngineSettings(
     val helicalMotion: Boolean = false,
     val spacetimeGrid: Boolean = false,
+    val detailMaps: Boolean = false,
     val liveClouds: Boolean = true,
     val cosmicDust: Boolean = true,
     val asteroidBelt: Boolean = true,

@@ -292,7 +292,9 @@ object ShaderPrograms {
 
     const val PLANET_FS = """#version 300 es
         precision highp float;
-        uniform sampler2D uMap, uNight, uWater, uCloud;
+        uniform sampler2D uMap, uNight, uWater, uCloud, uTile;
+        uniform vec2 uTileOrigin;
+        uniform float uTileMix;
         uniform int uKind; // 1=ROCK, 2=VENUS, 3=EARTH, 4=GAS
         uniform float uMapMix, uNightMix, uWaterMix, uCloudMix;
         uniform float uTime, uCloudDrift, uIrr, uDetail, uRelief, uNightBoost, uSunBoost, uCloudBoost, uAurora, uHdrScale;
@@ -304,6 +306,38 @@ object ShaderPrograms {
         in vec3 vNorm;
         out vec4 fragColor;
         $NOISE_GLSL
+
+        vec3 surfaceColor(vec2 uv) {
+            vec3 base = toLin(texture(uMap, uv).rgb);
+            if (uTileMix <= 0.0) return base;
+            vec2 local = uv - uTileOrigin;
+            local.x = fract(local.x);
+            vec2 scale = vec2(4.0, 2.0);
+            local *= scale;
+            vec2 edge = min(local, 1.0 - local);
+            float blend = smoothstep(0.0, 0.12, min(edge.x, edge.y));
+            // Derivatives before wrapping keep the antimeridian sharp.
+            vec3 fine = textureGrad(uTile, local, dFdx(uv)*scale, dFdy(uv)*scale).rgb;
+            return mix(base, toLin(fine), blend * uTileMix);
+        }
+
+        // Water dielectric (F0 ~ 0.02), GGX distribution, correlated Smith masking.
+        float oceanGlint(vec3 N, vec3 V, vec3 L, float roughness) {
+            vec3 halfSum = V + L;
+            vec3 H = halfSum * inversesqrt(max(dot(halfSum, halfSum), 1e-6));
+            float nl = max(dot(N, L), 0.0);
+            float nv = max(dot(N, V), 0.001);
+            float nh = clamp(dot(N, H), 0.0, 1.0);
+            float vh = clamp(dot(V, H), 0.0, 1.0);
+            float a2 = roughness * roughness;
+            a2 *= a2;
+            float d = 1.0 + nh*nh*(a2 - 1.0);
+            float distribution = a2 / (3.141593*d*d);
+            float masking = 0.5 / max(nl*sqrt(nv*nv*(1.0-a2) + a2)
+                + nv*sqrt(nl*nl*(1.0-a2) + a2), 1e-5);
+            float fresnel = 0.02 + 0.98*pow(1.0 - vh, 5.0);
+            return distribution * masking * fresnel * nl;
+        }
 
         vec3 screenSpaceBump(vec3 N, vec3 pos, float h, float strength) {
             vec3 dpdx = dFdx(pos);
@@ -323,7 +357,7 @@ object ShaderPrograms {
             vec3 V = normalize(uCamLocal - vPos);
             vec3 L = normalize(uSunDir);
             float nlg = dot(Ng, L);
-            float nv0 = max(dot(Ng, V), 0.0);
+            float nv0 = clamp(dot(Ng, V), 0.0, 1.0);
 
             float ringShadow = 1.0;
             if (uRingBounds.y > 0.0 && abs(L.y) > 1e-4) {
@@ -356,7 +390,7 @@ object ShaderPrograms {
                     procAlb = mix(procAlb, vec3(0.88, 0.93, 0.98), ice);
                 }
 
-                vec3 texAlb = (uMapMix > 0.005) ? toLin(texture(uMap, vUv).rgb) : procAlb;
+                vec3 texAlb = (uMapMix > 0.005) ? surfaceColor(vUv) : procAlb;
                 vec3 alb = mix(procAlb, texAlb, uMapMix);
                 float water = (uWaterMix > 0.005)
                     ? mix((1.0 - land) * (1.0 - ice), texture(uWater, vUv).r, uWaterMix)
@@ -383,14 +417,12 @@ object ShaderPrograms {
                 }
 
                 float tw = exp(-pow(abs((nlg + 0.025) / 0.115), 2.0));
-                float ndh = max(dot(N, normalize(L + V)), 0.0);
 
                 vec3 lit = alb * max(dot(N, L), 0.0) * smoothstep(-0.03, 0.11, nlg) * 1.28
                     + mix(alb, vec3(1.0), 0.36) * vec3(1.0, 0.40, 0.15) * tw * 0.34;
-                // Sparkling ocean sun glint
+                float glint = oceanGlint(N, V, L, mix(0.24, 0.34, micro));
                 lit += mix(vec3(1.0, 0.95, 0.84), vec3(1.0, 0.58, 0.25), tw)
-                    * (pow(ndh, 380.0) * 3.6 + pow(ndh, 44.0) * (0.28 + 0.14 * micro))
-                    * water * mix(0.30, 1.0, pow(1.0 - nv0, 3.4)) * smoothstep(-0.01, 0.12, nlg) * (1.0 - cl * 0.86);
+                    * glint * 3.141593 * water * smoothstep(0.0, 0.12, nlg) * (1.0 - cl * 0.86);
                 // Atmospheric Fresnel day rim glow
                 lit += vec3(0.24, 0.62, 1.0) * pow(1.0 - nv0, 3.6) * smoothstep(-0.08, 0.25, nlg) * 0.42;
                 lit *= (1.0 - 0.42 * cl);
@@ -426,7 +458,7 @@ object ShaderPrograms {
                     float baseN = fbm2(P * 3.8 + vec3(2.1));
                     procAlb = mix(uColA, uColB, smoothstep(0.26, 0.74, baseN)) * (0.76 + 0.46 * crat);
                 }
-                vec3 alb = (uMapMix > 0.005) ? mix(procAlb, toLin(texture(uMap, vUv).rgb), uMapMix) : procAlb;
+                vec3 alb = (uMapMix > 0.005) ? mix(procAlb, surfaceColor(vUv), uMapMix) : procAlb;
 
                 vec3 N = Ng;
                 if (uDetail > 0.02) {
@@ -464,7 +496,7 @@ object ShaderPrograms {
                         procAlb = mix(procAlb, vec3(0.84, 0.28, 0.14), spot * 0.78);
                     }
                 }
-                vec3 alb = (uMapMix > 0.005) ? mix(procAlb, toLin(texture(uMap, uv).rgb), uMapMix) : procAlb;
+                vec3 alb = (uMapMix > 0.005) ? mix(procAlb, surfaceColor(uv), uMapMix) : procAlb;
                 if (uDetail > 0.02) {
                     alb *= 1.0 + (n3(P * 54.0 + vec3(eddy * 3.0, -eddy * 1.8, uTime * 0.02)) - 0.5) * 0.24 * uDetail * uWind * clamp(uRelief, 0.3, 2.0);
                 }
@@ -520,19 +552,29 @@ object ShaderPrograms {
             float ds = (t1 - t0) / 4.0;
             float mu = dot(rd, L);
             float phR = 0.75 * (1.0 + mu * mu);
-            float optR = 0.0;
+            // Forward scattering by aerosols, concentrated closer to the surface.
+            const float g = 0.72;
+            float phM = (1.0-g*g) / pow(max(1.0+g*g-2.0*g*mu, 0.01), 1.5);
+            float betaM = 2.4;
+            vec3 opticalDepth = vec3(0.0);
             vec3 scatter = vec3(0.0);
             for (int i = 0; i < 4; i++) {
                 vec3 p = ro + rd * (t0 + (float(i) + 0.5) * ds);
-                float dR = exp(-max(length(p) - 1.0, 0.0) / 0.015) * ds;
-                optR += dR;
-                vec2 tl = raySphere(p, L, uShell);
-                vec2 tpl = raySphere(p, L, 1.0);
-                float sh = (tpl.x > 0.0 && tpl.x < tpl.y) ? 0.0 : 1.0;
-                float lR = exp(-max(length(p + L * tl.y * 0.5) - 1.0, 0.0) / 0.015) * tl.y;
-                scatter += dR * exp(-uBetaR * (optR + lR)) * sh;
+                float height = max(length(p) - 1.0, 0.0);
+                vec3 rayleigh = uBetaR * exp(-height / 0.015) * ds;
+                float mie = betaM * exp(-height / 0.005) * ds;
+                vec3 extinction = rayleigh + mie;
+                vec2 ground = raySphere(p, L, 1.0);
+                if (ground.x <= 0.0 || ground.x >= ground.y) {
+                    float path = max(raySphere(p, L, uShell).y, 0.0);
+                    float hSun = max(length(p + L * path * 0.5) - 1.0, 0.0);
+                    vec3 sunDepth = path * (uBetaR * exp(-hSun / 0.015) + betaM * exp(-hSun / 0.005));
+                    vec3 transmittance = exp(-(opticalDepth + extinction*0.5 + sunDepth));
+                    scatter += transmittance * (rayleigh*phR + mie*phM);
+                }
+                opticalDepth += extinction;
             }
-            fragColor = vec4(uIntensity * scatter * uBetaR * phR * uIrr * uAtmoBoost * 1.25 * uHdrScale, 1.0);
+            fragColor = vec4(uIntensity * scatter * uIrr * uAtmoBoost * 1.25 * uHdrScale, 1.0);
         }
     """
 

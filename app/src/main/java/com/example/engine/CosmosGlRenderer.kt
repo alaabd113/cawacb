@@ -1,10 +1,10 @@
 package com.example.engine
 
-import android.graphics.Bitmap
 import android.opengl.GLES30
 import android.opengl.GLSurfaceView
 import android.opengl.Matrix
 import androidx.compose.ui.graphics.Color
+import com.example.data.DetailTile
 import com.example.data.PlanetTexKey
 import com.example.domain.AstrophysicsEngine
 import com.example.domain.BlackHoleTelemetry
@@ -13,10 +13,10 @@ import com.example.domain.CelestialBodyId
 import com.example.domain.CosmosMode
 import com.example.domain.CosmosUiState
 import com.example.domain.ProjectedLabel
+import com.example.domain.RenderQuality
 import com.example.domain.SolarCatalog
 import com.example.domain.TimeSpeeds
 import com.example.domain.Vec3
-import java.util.concurrent.ConcurrentLinkedQueue
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
 import kotlin.math.PI
@@ -29,6 +29,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 import kotlin.math.sqrt
+import kotlinx.coroutines.flow.MutableStateFlow
 
 class CosmosGlRenderer(
     private val onFrameTelemetry: (
@@ -44,9 +45,10 @@ class CosmosGlRenderer(
     @Volatile private var pendingFlyTrigger = 0L
     @Volatile private var pendingResetTrigger = 0L
 
-    private val pendingBitmaps = ConcurrentLinkedQueue<Pair<PlanetTexKey, Bitmap>>()
-    private val glTextures = HashMap<PlanetTexKey, Int>()
-    private val texMixProgress = HashMap<PlanetTexKey, Float>()
+    internal val textureSession = MutableStateFlow<PlanetTextureSession?>(null)
+    private lateinit var maps: PlanetTextureSession
+    private var maxTargetEdge = 1920
+    private var allowDetail = false
     private var whiteTex = 0
 
     // Shader programs
@@ -189,10 +191,6 @@ class CosmosGlRenderer(
         uiState = state
     }
 
-    fun enqueueTexture(key: PlanetTexKey, bitmap: Bitmap) {
-        pendingBitmaps.add(key to bitmap)
-    }
-
     fun applyGyroOrientation(azimuthDeg: Float, altitudeDeg: Float) {
         if (uiState.mode == CosmosMode.EARTH_SKY && uiState.gyroscopeEnabled) {
             skyTargetAz = azimuthDeg
@@ -296,6 +294,15 @@ class CosmosGlRenderer(
         GLES30.glCullFace(GLES30.GL_BACK)
         GLES30.glFrontFace(GLES30.GL_CCW)
 
+        val limit = IntArray(1)
+        GLES30.glGetIntegerv(GLES30.GL_MAX_TEXTURE_SIZE, limit, 0)
+        val textureLimit = limit[0]
+        GLES30.glGetIntegerv(GLES30.GL_MAX_RENDERBUFFER_SIZE, limit, 0)
+        maxTargetEdge = min(textureLimit, limit[0])
+        allowDetail = !isSoftwareGpu && textureLimit >= 2048 &&
+            Runtime.getRuntime().maxMemory() >= 256L * 1024 * 1024
+        maps = PlanetTextureSession(min(textureLimit, if (allowDetail) 2048 else 1024))
+        textureSession.value = maps
         whiteTex = GlUtils.createWhiteTexture()
 
         bhProg = GlUtils.compileProgram(ShaderPrograms.FULLSCREEN_VS, ShaderPrograms.BLACK_HOLE_FS)
@@ -352,7 +359,12 @@ class CosmosGlRenderer(
 
     private fun applyAdaptivePipelineResize(st: CosmosUiState) {
         val effScale = (st.settings.quality.resolutionScale * dynamicScale).coerceIn(0.55f, 1.0f)
-        val maxEdge = if (isSoftwareGpu) 960 else 1920
+        val maxEdge = when {
+            isSoftwareGpu -> 960
+            allowDetail && st.settings.quality == RenderQuality.ULTRA_8K && st.mode == CosmosMode.SPACE ->
+                min(2560, maxTargetEdge)
+            else -> min(1920, maxTargetEdge)
+        }
         hdrPipeline.resize(
             screenWidth = viewportW,
             screenHeight = viewportH,
@@ -428,7 +440,8 @@ class CosmosGlRenderer(
             camTarget = focus
         }
 
-        processPendingTextures(dt)
+        maps.uploadFrame(dt)
+        if (st.mode != CosmosMode.SPACE) maps.request(null)
         applyAdaptivePipelineResize(st)
         handleModeAndTargetChanges(st)
 
@@ -564,25 +577,11 @@ class CosmosGlRenderer(
         }
     }
 
-    private fun processPendingTextures(dt: Float) {
-        val item = pendingBitmaps.poll()
-        if (item != null) {
-            val (key, bmp) = item
-            val texId = GlUtils.createTextureFromBitmap(bmp, clampS = false)
-            bmp.recycle()
-            glTextures[key] = texId
-            texMixProgress[key] = 0.01f
-        }
-        for ((k, v) in texMixProgress) {
-            if (v < 1f) texMixProgress[k] = (v + dt * 1.1f).coerceAtMost(1f)
-        }
-    }
-
-    private fun texId(key: PlanetTexKey): Int = glTextures[key] ?: whiteTex
-    private fun texMix(key: PlanetTexKey): Float = texMixProgress[key] ?: 0f
+    private fun texId(key: PlanetTexKey): Int = maps.texture(key) ?: whiteTex
+    private fun texMix(key: PlanetTexKey): Float = maps.fade(key)
 
     // =========================================================================
-    // MODE 1 & 2: SOLAR SYSTEM 8K & HELICAL GALACTIC VORTEX
+    // MODE 1 & 2: SOLAR SYSTEM & HELICAL GALACTIC VORTEX
     // =========================================================================
     private fun renderSolarSystemMode(st: CosmosUiState, dt: Float, labels: MutableList<ProjectedLabel>) {
         val helical = st.mode == CosmosMode.HELICAL || st.settings.helicalMotion
@@ -756,6 +755,17 @@ class CosmosGlRenderer(
 
             val camLocal = transformPoint(invModelM, camPos)
             val camDistRadii = (camPos - pos).length() / max(baseR, 0.01f)
+            if (st.mode == CosmosMode.SPACE && spec.id == st.selectedBody) {
+                val key = surfaceMap(spec.id)
+                val closeUp = allowDetail && st.settings.detailMaps && !helical &&
+                    st.settings.quality == RenderQuality.ULTRA_8K && camDistRadii < 3.5f
+                if (closeUp && key != null && key.detailUrl != null && texMix(key) > 0.9f) {
+                    val n = camLocal.normalized()
+                    maps.request(DetailTile.facing(key, n.x, n.y, n.z))
+                } else {
+                    maps.request(null)
+                }
+            }
             val sphereMesh = if (camDistRadii < 18f || spec.id == st.selectedBody) sphereHi else sphereLo
 
             if (spec.kind == BodyKind.STAR) {
@@ -827,7 +837,7 @@ class CosmosGlRenderer(
                     cloudProg.setVec3("uSunDir", sunDirLocal.x, sunDirLocal.y, sunDirLocal.z)
                     cloudProg.setVec3("uCamLocal", camLocal.x, camLocal.y, camLocal.z)
                     cloudProg.setFloat("uIrr", 1.15f)
-                    cloudProg.setFloat("uDrift", (elapsedSec * 0.0028f) % 1f)
+                    cloudProg.setFloat("uDrift", (elapsedSec * 0.0022f) % 1f)
                     cloudProg.setFloat("uTime", elapsedSec)
                     cloudProg.setFloat("uCloudBoost", st.studio.cloudDensity)
                     cloudProg.setFloat("uHdrScale", hdrScale)
@@ -861,6 +871,8 @@ class CosmosGlRenderer(
 
                 if (camDistRadii < 42f) {
                     GLES30.glEnable(GLES30.GL_CULL_FACE)
+                    // The cloud shell scales mvpM. Restore the solid radius before scattering.
+                    Matrix.multiplyMM(mvpM, 0, vpM, 0, modelM, 0)
                     drawAtmosphereShell(spec.id, sunDirLocal, camLocal, st.studio.atmosphereDensity, hdrScale)
                 }
             }
@@ -1052,6 +1064,18 @@ class CosmosGlRenderer(
         }
     }
 
+    private fun surfaceMap(id: CelestialBodyId): PlanetTexKey? = when (id) {
+        CelestialBodyId.EARTH -> PlanetTexKey.EARTH_DAY
+        CelestialBodyId.MOON -> PlanetTexKey.MOON_MAP
+        CelestialBodyId.MERCURY -> PlanetTexKey.MERCURY_MAP
+        CelestialBodyId.MARS -> PlanetTexKey.MARS_MAP
+        CelestialBodyId.JUPITER -> PlanetTexKey.JUPITER_MAP
+        CelestialBodyId.SATURN -> PlanetTexKey.SATURN_MAP
+        CelestialBodyId.URANUS -> PlanetTexKey.URANUS_MAP
+        CelestialBodyId.NEPTUNE -> PlanetTexKey.NEPTUNE_MAP
+        else -> null
+    }
+
     private fun bindPlanetUniforms(id: CelestialBodyId) {
         val kindInt = when (id) {
             CelestialBodyId.EARTH -> 3
@@ -1061,17 +1085,8 @@ class CosmosGlRenderer(
         }
         planetProg.setInt("uKind", kindInt)
 
-        val mapKey = when (id) {
-            CelestialBodyId.EARTH -> PlanetTexKey.EARTH_DAY
-            CelestialBodyId.MOON -> PlanetTexKey.MOON_MAP
-            CelestialBodyId.MERCURY -> PlanetTexKey.MERCURY_MAP
-            CelestialBodyId.MARS -> PlanetTexKey.MARS_MAP
-            CelestialBodyId.JUPITER -> PlanetTexKey.JUPITER_MAP
-            CelestialBodyId.SATURN -> PlanetTexKey.SATURN_MAP
-            CelestialBodyId.URANUS -> PlanetTexKey.URANUS_MAP
-            CelestialBodyId.NEPTUNE -> PlanetTexKey.NEPTUNE_MAP
-            else -> null
-        }
+        val mapKey = surfaceMap(id)
+        maps.bindDetail(planetProg, mapKey, whiteTex)
 
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, mapKey?.let { texId(it) } ?: whiteTex)

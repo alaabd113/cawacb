@@ -51,6 +51,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
+import com.example.data.PlanetTextureLoader
 import com.example.data.SnapshotSaver
 import com.example.domain.ActiveDrawer
 import com.example.domain.CosmosMode
@@ -71,6 +72,10 @@ import com.example.ui.theme.HairlineGold
 import com.example.ui.theme.ObsidianSheet
 import com.example.ui.theme.ObsidianVoid
 import com.example.viewmodel.CosmosViewModel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.launch
 
 @Composable
 fun CosmosScreen(
@@ -98,9 +103,15 @@ fun CosmosScreen(
 
     LaunchedEffect(Unit) {
         viewModel.setGyroAvailability(gyroController.isAvailable)
-        if (enableGlSurface) {
-            viewModel.startStreamingNasaTextures { key, bmp ->
-                renderer.enqueueTexture(key, bmp)
+    }
+
+    LaunchedEffect(renderer, enableGlSurface) {
+        if (!enableGlSurface) return@LaunchedEffect
+        val loader = PlanetTextureLoader(context.cacheDir)
+        renderer.textureSession.filterNotNull().collectLatest { session ->
+            coroutineScope {
+                launch { session.loaded.collect { viewModel.onTextureProgress(it) } }
+                session.stream(loader)
             }
         }
     }

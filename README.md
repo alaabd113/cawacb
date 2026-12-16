@@ -6,24 +6,32 @@
 
 **Cosmos IX** is a native Android **Kotlin + Jetpack Compose + OpenGL ES 3.0** relativistic space simulator, Kerr black hole laboratory, helical solar vortex visualizer, and live Earth-sky observatory featuring an Arabic RTL luxury observatory interface.
 
-> **Automatic APK Downloads:** Every push to `main` triggers the included GitHub Actions workflow (`.github/workflows/build-apk.yml`) to run unit tests and publish an installable **`CosmosIX-debug.apk`** automatically under your repository's **Releases** and **Actions → Artifacts**.
+> Android checks build a debug APK on pull requests to main or master. Download the **CosmosIX-PR-debug** artifact from the corresponding Actions run. The main branch build uploads **CosmosIX-debug-apk**. Only manual dispatch of the release workflow publishes a GitHub Release.
 
 ---
 
 ## Key Features
 
-### 1. Solar System 8K (`الفضاء`)
+### 1. Solar System (`الفضاء`)
 - **High-Precision Ephemeris:** Powered by **CosineKitty Astronomy Engine (`2.1.19`)** implementing **VSOP87** planetary series, **ELP/MPP02** lunar positions, and apparent visual magnitudes.
-- **60/120 FPS Continuous Render Clock:** Simulation time integrates directly on the OpenGL render thread at full VSync frame rate with stabilized frame deltas, smooth acceleration/braking, touch fling inertia, and zero-lag target-locked camera tracking with quintic `SmootherStep` body-to-body flight.
-- **Physically Inspired Planet Rendering:** Procedural + streaming NASA textures, atmospheric Rayleigh/Mie Fresnel rim shells, Earth clouds & glowing city night-lights, Saturn & Uranus rings, Jupiter's Great Red Spot, 5,000-body Keplerian asteroid belt, Einstein spacetime curvature grid, and automatic sunlit 3/4 terminator hero framing.
+- **Continuous Render Clock:** Simulation time integrates directly on the OpenGL render thread at full VSync frame rate with stabilized frame deltas, smooth acceleration/braking, touch fling inertia, and zero-lag target-locked camera tracking with quintic `SmootherStep` body-to-body flight.
+- **Physically Inspired Planet Rendering:** Procedural and streamed textures, a GGX ocean reflection model, atmospheric Rayleigh/Mie scattering, Earth clouds & glowing city night-lights, Saturn & Uranus rings, Jupiter's Great Red Spot, 5,000-body Keplerian asteroid belt, Einstein spacetime curvature grid, and automatic sunlit 3/4 terminator hero framing.
+
+#### Close-up maps
+
+In **الإعدادات → فائقة**, enable **خرائط 8K عند التقريب** and zoom within 3.5 body radii of the selected Earth, Moon, Mercury, Mars, Jupiter or Saturn in Space mode. The optional download uses any network, including cellular. The whole compressed JPEG (up to 24 MiB per map) is cached in Android's evictable cache. Only a camera-facing region up to 2048 × 2048 is decoded for detail. The base image stays underneath for edge blending and offline fallback. See [map credits](ATTRIBUTION.md).
+
+The detail path requires a hardware renderer, a GL texture limit of at least 2048 and a JVM heap limit of at least 256 MiB. The quality badge counts base uploads. 8K describes the source map width. The internal framebuffer adapts to load, up to 2560 pixels on its longest edge in Ultra Space mode on eligible devices.
 
 ### 2. Helical Solar Vortex (`الحلزونية`)
-- Visualizes the Solar System's **230 km/s (828,000 km/h)** trajectory toward the Solar Apex (Vega) using **3D volumetric camera-facing plasma ribbons** backed by a zero-allocation sliding-window cache (`HelicalTrailCache`) for >95% CPU savings.
+- Visualizes the Solar System's **230 km/s (828,000 km/h)** trajectory toward the Solar Apex (Vega) using **3D volumetric camera-facing plasma ribbons** backed by a sliding-window cache (`HelicalTrailCache`). The Sun follows a linear trajectory in this visualization.
 - Includes a glowing **Heliosphere Bow-Shock** paraboloid, galactic velocity star-streaks, automatic cinematic vortex speed (`30 days/sec`), and a live distance-traveled telemetry HUD.
 
 ### 3. Kerr Black Hole Laboratory (`الثقب الأسود`)
-- Fullscreen **OpenGL ES 3.0 geodesic ray-marcher** with volumetric 3D accretion torus, asymmetric Doppler beaming, sharp Einstein photon ring, optional relativistic polar jets, and precessing **Star S2** rosette orbit.
-- Presets for **Sagittarius A\***, **M87\***, and **Cygnus X-1**, interactive spin ($a_*$) and accretion controls, **Dive to Event Horizon** mode, and **Dual Relativistic Clocks** (Spacecraft proper time $d\tau$ vs. Earth coordinate time).
+- Fullscreen **OpenGL ES 3.0 geodesic ray-marcher** with volumetric 3D accretion torus, asymmetric Doppler beaming, lensed disk images, optional relativistic polar jets, and precessing **Star S2** rosette orbit.
+- Presets for **Sagittarius A\***, **M87\***, and **Cygnus X-1**, interactive spin ($a_*$) and accretion controls, **Dive to Event Horizon** mode, and **Dual Relativistic Clocks** (local ZAMO time vs. distant coordinate time).
+
+At lens strength 1.0 the shader integrates the [Kerr null potentials](https://arxiv.org/abs/1910.12881) in Mino time. It uses inverse radius, a direction vector and tangential angular momentum, with a finite step budget. Other lens strengths are artistic controls. Emission, Doppler shading, jets and S2 are illustrative. The clocks accumulate the [locally non-rotating observer](https://arxiv.org/abs/1505.02714) lapse at each camera position. No spacecraft velocity correction is applied. Escape speed refers to a radial launch with zero angular momentum and unit specific energy.
 
 ### 4. Live Earth Sky Observatory (`سماؤك الآن`)
 - Topocentric horizon coordinates with atmospheric refraction (`Refraction.Normal`) and aberration via Astronomy Engine for 12 global & Middle Eastern cities.
@@ -33,7 +41,7 @@
 - 3D volumetric barred-spiral galactic core disc, multi-arm starfield, and pulsing Solar System location beacon.
 
 ### Audio, Cinema & Performance Architecture
-- **Linear HDR Range Scaling Bloom:** Works cleanly on both `RGBA16F` hardware GPUs and `RGBA8` emulated/virtualized GPUs without color clipping.
+- **Linear HDR Range Scaling Bloom:** Works cleanly on both `RGBA16F` hardware GPUs and `RGBA8` emulated/virtualized GPUs with scaled radiance on RGBA8.
 - **Adaptive Resolution Governor:** Dynamically tunes internal render scale and shader step budgets on software GPUs to prevent EGL fence stalls.
 - **8D Spatial Audio Engine:** Synthesized procedural ambient soundscape reacting to camera yaw and black hole proximity.
 - **Cinema Mode & High-Res Snapshot Capture.**
@@ -86,30 +94,33 @@
 
 ### Prerequisites
 - **Android Studio** (Meerkat / Narwhal or newer with AGP 9.x support)
-- **JDK 11+**
-- **Android SDK 36** (and Android device/emulator supporting **OpenGL ES 3.0**)
+- **JDK 21 and Gradle 9.3.1** (matching CI)
+- **Android SDK 36.1** (and Android device/emulator supporting **OpenGL ES 3.0**)
 - Internet access on first build to fetch Gradle dependencies (including JitPack for `astronomy:2.1.19`).
 
 ### Build & Run Locally
 1. Clone the repository:
    ```bash
-   git clone https://github.com/<YOUR_USERNAME>/<YOUR_REPO_NAME>.git
-   cd <YOUR_REPO_NAME>
+   git clone https://github.com/alaabd113/cawacb.git
+   cd cawacb
    ```
 2. Open the folder in **Android Studio** and allow Gradle sync to complete.
 3. Select an Android device or emulator (API 24+, OpenGL ES 3.0) and click **Run**, or build via CLI:
    ```bash
-   ./gradlew :app:assembleDebug
+   gradle :app:assembleDebug
    ```
-   *(If building inside a system-installed Gradle environment without a wrapper jar, run `gradle :app:assembleDebug`.)*
+   The debug build expects a local debug.keystore at the project root. See the keytool command in .github/workflows/check-android.yml.
 
 ### Run Unit & UI Tests (JVM / Robolectric — No Emulator Required)
 ```bash
-./gradlew :app:testDebugUnitTest
+gradle :app:testDebugUnitTest
 ```
 Covers Kerr general relativity metrics, VSOP87 planetary radii, lunar phase/sunrise-sunset calculations, 60 FPS `HelicalTrailCache` continuity, Open-Meteo JSON parsing, and Compose mode-switching CUJs.
 
 ---
+
+### Shader regression check
+On Linux with Python 3 and Mesa EGL/GLES libraries, run `python3 tools/check_shaders.py`. This links every program used by the renderer, compares the shadow against the Schwarzschild critical angle at three step budgets, and checks spin asymmetry and disk emission. It does not measure phone performance.
 
 ## Secrets & Signing Note
 - No API keys are required to build or run **Cosmos IX** (weather uses the keyless Open-Meteo public API, and all astronomy math runs locally on-device).

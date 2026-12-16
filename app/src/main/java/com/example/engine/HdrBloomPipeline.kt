@@ -28,10 +28,11 @@ class HdrBloomPipeline(
     private var valid = false
 
     private var currentHalfFloat = true
+    private var requestedHalfFloat: Boolean? = null
 
     /** Linear HDR encode multiplier for scene shaders (1.0 on RGBA16F, 0.25 on RGBA8 so [0..4.0] HDR never clips). */
     val hdrEncodeScale: Float
-        get() = if (currentHalfFloat) 1.0f else 0.25f
+        get() = if (!valid || currentHalfFloat) 1.0f else 0.25f
 
     /** Inverse multiplier to restore linear HDR radiance in bloom prefilter & ACES composite. */
     val hdrDecodeScale: Float
@@ -57,7 +58,9 @@ class HdrBloomPipeline(
         // Align to even pixel dimensions
         rw = (rw and 1.inv()).coerceAtLeast(2)
         rh = (rh and 1.inv()).coerceAtLeast(2)
-        if (valid && rw == renderWidth && rh == renderHeight && preferHalfFloat == currentHalfFloat) return
+        // Cache the request, not its negotiated result. RGBA8 fallback should survive
+        // every subsequent frame until the size or requested format changes.
+        if (rw == renderWidth && rh == renderHeight && preferHalfFloat == requestedHalfFloat) return
 
         release()
         renderWidth = rw
@@ -73,6 +76,7 @@ class HdrBloomPipeline(
             currentHalfFloat = false
             valid = createTargets(useHalfFloat = false)
         }
+        requestedHalfFloat = preferHalfFloat
     }
 
     private fun createTargets(useHalfFloat: Boolean): Boolean {
@@ -101,6 +105,11 @@ class HdrBloomPipeline(
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, bloomFboA)
         GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0, GLES30.GL_TEXTURE_2D, bloomTexA, 0)
 
+        if (GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER) != GLES30.GL_FRAMEBUFFER_COMPLETE) {
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+            release()
+            return false
+        }
         bloomFboB = genFbo()
         bloomTexB = createColorTex(bloomW, bloomH, internalFmt, dataType)
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, bloomFboB)
@@ -198,6 +207,7 @@ class HdrBloomPipeline(
         sceneFbo = 0; sceneTex = 0; sceneDepth = 0
         bloomFboA = 0; bloomTexA = 0; bloomFboB = 0; bloomTexB = 0
         valid = false
+        requestedHalfFloat = null
     }
 
     private fun genFbo(): Int {
