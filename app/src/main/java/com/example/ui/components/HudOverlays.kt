@@ -61,6 +61,7 @@ import com.example.domain.BlackHolePreset
 import com.example.domain.CosmosMode
 import com.example.domain.CosmosUiState
 import com.example.domain.ProjectedLabel
+import com.example.domain.appliesAt
 import com.example.ui.theme.AccretionAmber
 import com.example.ui.theme.AccretionGlow
 import com.example.ui.theme.AstralCyan
@@ -298,6 +299,7 @@ fun EarthSkyHudCard(
     modifier: Modifier = Modifier
 ) {
     val sky = state.skyTelemetry
+    val weatherValid = state.weather.appliesAt(state.simEpochMillis)
     val headingDeg = ((sky.cameraAzimuthDeg % 360f) + 360f) % 360f
     val cardinalAr = when {
         headingDeg < 22.5f || headingDeg >= 337.5f -> "شمال N"
@@ -344,6 +346,10 @@ fun EarthSkyHudCard(
                 )
             }
 
+            TelemetryRow(if (state.isPlaying && !state.isReversed && state.speedIndex == 0 &&
+                kotlin.math.abs(state.simEpochMillis - System.currentTimeMillis()) < 60_000) "الوقت المحلي" else "محاكاة محلية",
+                com.example.domain.Observation(state.selectedCity, state.selectedBody, state.simEpochMillis).localTime, AstralCyanSoft)
+
             // Real Moon Phase & Illumination % from Astronomy Engine
             TelemetryRow(
                 "طور القمر",
@@ -364,10 +370,11 @@ fun EarthSkyHudCard(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Rounded.Cloud, contentDescription = null, tint = AstralCyan, modifier = Modifier.size(14.dp))
                     Spacer(Modifier.width(5.dp))
-                    Text("الغيوم الحية", style = MaterialTheme.typography.bodySmall, color = NebulaSlate)
+                    Text("الغيوم", style = MaterialTheme.typography.bodySmall, color = NebulaSlate)
                 }
                 Text(
-                    text = "${state.weather.cloudCoverPercent}% · ${state.weather.descriptionAr}",
+                    text = if (weatherValid) "${state.weather.cloudCoverPercent}% · ${state.weather.descriptionAr}"
+                        else "لا تتوفر بيانات لهذا الوقت",
                     style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.sp),
                     color = AstralCyanSoft
                 )

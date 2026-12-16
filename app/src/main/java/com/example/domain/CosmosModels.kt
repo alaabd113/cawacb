@@ -288,8 +288,13 @@ data class WeatherInfo(
     val cloudCoverPercent: Int = 28,
     val temperatureC: Double = 22.0,
     val descriptionAr: String = "سماء صافية جزئياً",
-    val isLive: Boolean = false
+    val isLive: Boolean = false,
+    val measuredAt: Long = 0L
 )
+
+fun WeatherInfo.appliesAt(epoch: Long, now: Long = System.currentTimeMillis()): Boolean =
+    isLive && kotlin.math.abs(now - measuredAt) <= 3_600_000L &&
+        kotlin.math.abs(epoch - measuredAt) <= 3_600_000L
 
 data class BlackHoleTelemetry(
     val distanceRs: Double = 14.2,
@@ -393,6 +398,10 @@ data class CosmosUiState(
     val helicalTelemetry: HelicalTelemetry = HelicalTelemetry(),
     val texturesLoadedCount: Int = 0,
     val texturesTotalCount: Int = 11,
+    val nightPlannerOpen: Boolean = false,
+    val savedNights: List<Observation> = emptyList(),
+    val skyAim: HorizontalCoords? = null,
+    val voyage: Voyage? = null,
     val splashVisible: Boolean = true,
     val toastMessage: String? = null,
     val flyToTrigger: Long = 0L,

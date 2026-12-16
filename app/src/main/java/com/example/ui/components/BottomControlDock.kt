@@ -21,6 +21,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.NightsStay
+import androidx.compose.material.icons.rounded.PlayCircle
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.text.font.FontWeight
+import com.example.ui.theme.ChampagneBright
+import com.example.ui.theme.AstralCyanSoft
 import androidx.compose.material.icons.rounded.FastRewind
 import androidx.compose.material.icons.rounded.GridOn
 import androidx.compose.material.icons.rounded.Pause
@@ -61,114 +69,49 @@ import com.example.ui.theme.StarlightInk
 fun BottomControlDock(
     state: CosmosUiState,
     onSelectBody: (CelestialBodyId) -> Unit,
-    onSelectBlackHole: () -> Unit,
     onTogglePlay: () -> Unit,
     onToggleReverse: () -> Unit,
     onResetNow: () -> Unit,
     onSelectSpeed: (Int) -> Unit,
+    onVoyage: () -> Unit,
+    onNight: () -> Unit,
     onOpenStudio: () -> Unit,
     onToggleSpacetime: () -> Unit,
     onOpenPlaces: () -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val short = LocalConfiguration.current.screenHeightDp < 500
     Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .navigationBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        modifier = modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        // Planetary & Singularity Quick Selector Rail
-        LuxuryGlassPanel(
-            modifier = Modifier.widthIn(max = 880.dp).fillMaxWidth(),
-            shape = RoundedCornerShape(999.dp),
-            borderColor = HairlineLight,
-            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-        ) {
-            Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                SolarCatalog.planets.forEach { spec ->
-                    val isSelected = state.mode != CosmosMode.BLACK_HOLE &&
-                        state.mode != CosmosMode.GALAXY &&
-                        state.selectedBody == spec.id
-                    LuxuryPillButton(
-                        text = spec.nameAr,
-                        selected = isSelected,
-                        onClick = { onSelectBody(spec.id) },
-                        tone = PillTone.CYAN,
-                        leadingDotColor = spec.accentColor,
-                        minHeight = 36.dp,
-                        tag = "body_${spec.id.name.lowercase()}"
-                    )
-                }
-                LuxuryPillButton(
-                    text = stringResource(R.string.mode_blackhole),
-                    selected = state.mode == CosmosMode.BLACK_HOLE,
-                    onClick = onSelectBlackHole,
-                    tone = PillTone.AMBER,
-                    leadingDotColor = AccretionAmber,
-                    isBlackHoleDot = true,
-                    minHeight = 36.dp,
-                    tag = "body_blackhole"
-                )
+        if (!short && (state.mode == CosmosMode.SPACE || state.mode == CosmosMode.HELICAL)) {
+            Row(Modifier.widthIn(max = 800.dp).horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                BodyRail(state, onSelectBody)
             }
         }
-
-        // Main Luxury Action & Time Simulation Dock
         LuxuryGlassPanel(
             modifier = Modifier.widthIn(max = 880.dp).fillMaxWidth(),
-            shape = RoundedCornerShape(20.dp),
-            borderColor = HairlineLight,
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+            shape = RoundedCornerShape(24.dp), borderColor = HairlineLight,
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                // Row 1: Studio, Spacetime, Destinations, Settings
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    DockActionButton(
-                        icon = Icons.Rounded.AutoAwesome,
-                        label = stringResource(R.string.action_studio),
-                        active = state.activeDrawer == ActiveDrawer.STUDIO,
-                        accent = ChampagneGold,
-                        onClick = onOpenStudio,
-                        tag = "open_studio_button"
-                    )
-                    DockActionButton(
-                        icon = Icons.Rounded.GridOn,
-                        label = stringResource(R.string.action_spacetime),
-                        active = state.settings.spacetimeGrid,
-                        accent = AstralCyan,
-                        onClick = onToggleSpacetime,
-                        tag = "toggle_spacetime_button"
-                    )
-                    DockActionButton(
-                        icon = Icons.Rounded.Place,
-                        label = stringResource(R.string.action_places),
-                        active = state.activeDrawer == ActiveDrawer.PLACES,
-                        accent = ChampagneGold,
-                        onClick = onOpenPlaces,
-                        tag = "open_places_button"
-                    )
-                    DockActionButton(
-                        icon = Icons.Rounded.Settings,
-                        label = stringResource(R.string.action_settings),
-                        active = state.activeDrawer == ActiveDrawer.SETTINGS,
-                        accent = AstralCyan,
-                        onClick = onOpenSettings,
-                        tag = "open_settings_button"
-                    )
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                    DockActionButton(Icons.Rounded.NightsStay, "مرصد الليلة", true, AstralCyanSoft, onNight, "open_night")
+                    DockActionButton(Icons.Rounded.PlayCircle, "رحلة 60 ث", true, ChampagneBright, onVoyage, "open_voyage")
+                    CompactIconChip(Icons.Rounded.AutoAwesome, stringResource(R.string.action_studio),
+                        false, onOpenStudio, "open_studio_button")
+                    CompactIconChip(Icons.Rounded.GridOn, stringResource(R.string.action_spacetime),
+                        state.settings.spacetimeGrid, onToggleSpacetime, "toggle_spacetime_button")
+                    CompactIconChip(Icons.Rounded.Place, stringResource(R.string.action_places),
+                        false, onOpenPlaces, "open_places_button")
+                    CompactIconChip(Icons.Rounded.Settings, stringResource(R.string.action_settings),
+                        false, onOpenSettings, "open_settings_button")
+                    if (short) BodyRail(state, onSelectBody)
                 }
-
                 // Row 2: Time Transport + Speed Chips
                 Row(
                     modifier = Modifier
@@ -214,7 +157,7 @@ fun BottomControlDock(
                                     RoundedCornerShape(10.dp)
                                 )
                                 .clickable { onSelectSpeed(idx) }
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                                .padding(horizontal = 11.dp, vertical = 8.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
@@ -243,7 +186,7 @@ private fun DockActionButton(
     Row(
         modifier = Modifier
             .testTag(tag)
-            .defaultMinSize(minHeight = 40.dp)
+            .defaultMinSize(minHeight = 46.dp)
             .clip(RoundedCornerShape(12.dp))
             .background(
                 if (active) accent.copy(alpha = 0.24f) else Color(0x10FFFFFF)
@@ -254,7 +197,7 @@ private fun DockActionButton(
                 RoundedCornerShape(12.dp)
             )
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .padding(horizontal = 11.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(
@@ -283,7 +226,7 @@ private fun CompactIconChip(
     Box(
         modifier = Modifier
             .testTag(tag)
-            .size(38.dp)
+            .size(44.dp)
             .clip(RoundedCornerShape(11.dp))
             .background(if (active) AstralCyan.copy(alpha = 0.24f) else Color(0x10FFFFFF))
             .border(0.85.dp, if (active) HairlineCyan else HairlineLight, RoundedCornerShape(11.dp))
@@ -296,5 +239,24 @@ private fun CompactIconChip(
             tint = if (active) Color.White else ChampagneGold,
             modifier = Modifier.size(19.dp)
         )
+    }
+}
+
+
+@Composable
+private fun BodyRail(state: CosmosUiState, select: (CelestialBodyId) -> Unit) {
+    SolarCatalog.planets.forEach { spec ->
+        val active = state.selectedBody == spec.id
+        val shape = RoundedCornerShape(14.dp)
+        Row(Modifier.clip(shape).background(if (active) Color(0xF018253A) else Color(0xC2080F20))
+            .border(1.dp, if (active) spec.accentColor else HairlineLight, shape)
+            .testTag("body_${spec.id.name.lowercase()}").clickable { select(spec.id) }
+            .heightIn(min = 48.dp).padding(horizontal = 10.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            BodyGlyph(spec, Modifier.size(28.dp))
+            Spacer(Modifier.width(5.dp))
+            Text(spec.nameAr, color = if (active) Color.White else StarlightInk,
+                fontWeight = if (active) FontWeight.Bold else FontWeight.Normal, style = MaterialTheme.typography.labelMedium)
+        }
     }
 }

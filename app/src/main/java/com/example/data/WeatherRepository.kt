@@ -26,36 +26,28 @@ class WeatherRepository(
         try {
             val request = Request.Builder().url(url).get().build()
             client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) return@withContext fallbackWeather(city)
-                val body = response.body?.string() ?: return@withContext fallbackWeather(city)
+                if (!response.isSuccessful) return@withContext WeatherInfo()
+                val body = response.body?.string() ?: return@withContext WeatherInfo()
                 parseOpenMeteoJson(body)
             }
         } catch (_: Exception) {
-            fallbackWeather(city)
+            WeatherInfo()
         }
     }
 
     internal fun parseOpenMeteoJson(json: String): WeatherInfo {
         val root = JSONObject(json)
         val current = root.optJSONObject("current") ?: return WeatherInfo()
-        val temp = current.optDouble("temperature_2m", 22.0)
+        val temp = current.optDouble("temperature_2m", Double.NaN)
+        if (!temp.isFinite() || current.optInt("cloud_cover", -1) !in 0..100 ||
+            current.optInt("weather_code", -1) !in 0..99) return WeatherInfo()
         val cloud = current.optInt("cloud_cover", 25).coerceIn(0, 100)
         val code = current.optInt("weather_code", 1)
         return WeatherInfo(
             cloudCoverPercent = cloud,
             temperatureC = temp,
             descriptionAr = "${wmoCodeToArabic(code)} · ${String.format(Locale.US, "%.0f°C", temp)}",
-            isLive = true
-        )
-    }
-
-    private fun fallbackWeather(city: CityLocation): WeatherInfo {
-        val approxTemp = (28.0 - kotlin.math.abs(city.lat - 22.0) * 0.45).coerceIn(8.0, 34.0)
-        return WeatherInfo(
-            cloudCoverPercent = 24,
-            temperatureC = approxTemp,
-            descriptionAr = "سماء صافية نسبياً · ${String.format(Locale.US, "%.0f°C", approxTemp)}",
-            isLive = false
+            isLive = true, measuredAt = System.currentTimeMillis()
         )
     }
 

@@ -90,6 +90,7 @@ fun TopCommandBar(
         ) {
             // Luxury Brand Pill with Live UTC Clock & texture progress
             LuxuryGlassPanel(
+                modifier = if (!isWideScreen) Modifier.weight(1f, fill = false) else Modifier,
                 shape = RoundedCornerShape(999.dp),
                 borderColor = HairlineGold,
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
@@ -124,10 +125,8 @@ fun TopCommandBar(
                             )
                             Spacer(Modifier.width(6.dp))
                             val texChip = if (state.texturesLoadedCount < state.texturesTotalCount) {
-                                "${state.settings.quality.badge} ${state.texturesLoadedCount}/${state.texturesTotalCount}"
-                            } else {
-                                "${state.settings.quality.badge} ✓"
-                            }
+                                "${state.texturesLoadedCount}/${state.texturesTotalCount}"
+                            } else "✓"
                             Text(
                                 text = texChip,
                                 fontFamily = JetBrainsMonoFontFamily,
@@ -143,6 +142,7 @@ fun TopCommandBar(
                         Text(
                             text = AstrophysicsEngine.formatUtcClock(state.simEpochMillis),
                             fontFamily = JetBrainsMonoFontFamily,
+                            maxLines = 1,
                             fontSize = 9.5.sp,
                             color = NebulaSlate
                         )

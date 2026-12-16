@@ -1,6 +1,12 @@
 package com.example.engine
 
 import android.opengl.GLES30
+import android.os.SystemClock
+import com.example.domain.Chapter
+import com.example.domain.Voyage
+import com.example.domain.StudioConfig
+import com.example.domain.BlackHoleConfig
+import com.example.domain.appliesAt
 import android.opengl.GLSurfaceView
 import android.opengl.Matrix
 import androidx.compose.ui.graphics.Color
@@ -202,6 +208,7 @@ class CosmosGlRenderer(
     }
 
     fun onDrag(dx: Float, dy: Float) {
+        if (uiState.voyage != null || uiState.nightPlannerOpen) return
         if (uiState.mode == CosmosMode.HELICAL) helixManual = true
         val sens = 0.0034f
         val dAz = -dx * 0.16f
@@ -233,6 +240,7 @@ class CosmosGlRenderer(
     }
 
     fun onPinchZoom(scaleFactor: Float) {
+        if (uiState.voyage != null || uiState.nightPlannerOpen) return
         orbitVelTheta = 0f; orbitVelPhi = 0f
         bhVelTheta = 0f; bhVelPhi = 0f
         val inv = 1f / scaleFactor.coerceIn(0.6f, 1.6f)
@@ -275,6 +283,7 @@ class CosmosGlRenderer(
     }
 
     fun onDoubleTap() {
+        if (uiState.voyage != null || uiState.nightPlannerOpen) return
         orbitVelTheta = 0f; orbitVelPhi = 0f
         bhVelTheta = 0f; bhVelPhi = 0f
         skyVelAz = 0f; skyVelAlt = 0f
@@ -419,6 +428,95 @@ class CosmosGlRenderer(
         return sunAz + 0.90f
     }
 
+    // The director owns only a temporary view of the simulation. Save the interactive
+    // pose once so closing or skipping a film does not overwrite a manual composition.
+    private var restoreCamera: (() -> Unit)? = null
+    private var filmChapter: Chapter? = null
+    private var filmScene: CosmosUiState? = null
+    private var filmTheta = 0f
+    private var aimVersion = -1L
+
+    private fun saveCamera(): () -> Unit {
+        val mode = lastMode
+        val body = lastBody
+        val angles = floatArrayOf(orbitTheta, orbitPhi, orbitRadius, bhTheta, bhPhi, bhRadius,
+            helixProgress, cinemaFov, surfaceTime, elapsedSec, helixBaseDistance)
+        val clocks = doubleArrayOf(bhEarthClockSec, bhShipClockSec, s2Phase, visualSpinAngle, helicalRefEpoch)
+        val manual = helixManual
+        val framed = helixFramed
+        return {
+            lastMode = mode
+            lastBody = body
+            orbitTheta = angles[0]; targetTheta = orbitTheta
+            orbitPhi = angles[1]; targetPhi = orbitPhi
+            orbitRadius = angles[2]; targetRadius = orbitRadius
+            bhTheta = angles[3]; bhTargetTheta = bhTheta
+            bhPhi = angles[4]; bhTargetPhi = bhPhi
+            bhRadius = angles[5]; bhTargetRadius = bhRadius
+            helixProgress = angles[6]; cinemaFov = angles[7]
+            surfaceTime = angles[8]; elapsedSec = angles[9]; helixBaseDistance = angles[10]
+            bhEarthClockSec = clocks[0]; bhShipClockSec = clocks[1]; s2Phase = clocks[2]
+            visualSpinAngle = clocks[3]; helicalRefEpoch = clocks[4]
+            helixManual = manual; helixFramed = framed
+            focusTransitionT = 1f
+            clockInitialized = false
+            helicalTrailCache.invalidate()
+        }
+    }
+
+    private fun directorScene(base: CosmosUiState, chapter: Chapter): CosmosUiState {
+        if (restoreCamera == null) restoreCamera = saveCamera()
+        if (filmChapter != chapter) {
+            filmChapter = chapter
+            filmTheta = computeSunlitHeroTheta(chapter.body, base.simEpochMillis.toDouble())
+            filmScene = base.copy(mode = chapter.mode, selectedBody = chapter.body,
+                cinemaMode = true, cinemaFovDeg = 48, cinemaExposure = 0, cinemaOrbit = false,
+                isPlaying = false, helixTunnel = false, studio = StudioConfig(),
+                blackHole = BlackHoleConfig(showS2Star = false),
+                settings = base.settings.copy(trueScale = false, spacetimeGrid = false, orbits = false,
+                    labels = false, helicalMotion = chapter == Chapter.WAKE, cosmicDust = false))
+        }
+        return checkNotNull(filmScene)
+    }
+
+    private fun directCamera(scene: CosmosUiState, chapter: Chapter, at: Long) {
+        val phase = Voyage.phase(at)
+        val ease = phase * phase * (3f - 2f * phase)
+        elapsedSec = at / 1000f
+        surfaceTime = elapsedSec
+        visualSpinAngle = 0.0
+        cinemaFov = if (chapter == Chapter.WAKE || chapter == Chapter.KERR) 52f else 48f
+        focusTransitionT = 1f
+        renderEpochMs = scene.simEpochMillis.toDouble()
+        when (chapter) {
+            Chapter.DAWN, Chapter.RINGS -> {
+                val rings = chapter == Chapter.RINGS
+                orbitTheta = filmTheta + if (rings) -1.3f * phase else 0.62f - 1.16f * phase
+                orbitPhi = if (rings) 1.52f - ease * 0.76f else 1.24f + 0.38f * ease
+                orbitRadius = framePlanet(scene) * if (rings) 1.12f - 0.26f * ease else 0.80f + 0.29f * ease
+                visualSpinAngle = phase.toDouble() * if (rings) 1.1 else 0.56
+            }
+            Chapter.WAKE -> {
+                renderEpochMs += phase * 360.0 * 86_400_000.0
+                orbitTheta = 0.44f + phase * 0.96f
+                orbitPhi = 0.93f
+                orbitRadius = HelixCamera.distance(viewportW.toFloat() / viewportH, false)
+                helixProgress = ((phase - 0.22f) / 0.5f).coerceIn(0f, 1f)
+            }
+            Chapter.SPIRAL -> {
+                orbitTheta = 0.25f + 0.85f * phase
+                orbitPhi = 1.33f - 0.95f * ease
+                orbitRadius = (108f + 88f * ease) * (viewportH.toFloat() / viewportW).coerceIn(1f, 1.65f)
+            }
+            Chapter.KERR -> {
+                bhTheta = 0.28f + phase * 0.88f
+                bhPhi = 1.1f + ease * 0.55f
+                bhRadius = blackHoleFramingRadius() * (1.24f - 0.57f * ease)
+                bhTargetRadius = bhRadius
+            }
+        }
+    }
+
     override fun onDrawFrame(gl: GL10?) {
         val frameStartNs = System.nanoTime()
         val rawIntervalMs = (frameStartNs - lastFrameNs) * 1e-6f
@@ -444,7 +542,16 @@ class CosmosGlRenderer(
             }
         }
 
-        val st = uiState
+        val base = uiState
+        val playhead = base.voyage?.position(SystemClock.elapsedRealtime())
+        val chapter = playhead?.let { Voyage.chapter(it) }
+        if (chapter == null && restoreCamera != null) {
+            restoreCamera?.invoke()
+            restoreCamera = null
+            filmChapter = null
+            filmScene = null
+        }
+        val st = if (chapter != null) directorScene(base, chapter) else base
         // Continuous 60/120 FPS render-thread simulation clock (decoupled from 5 Hz Compose UI ticks)
         val baseSpeed = TimeSpeeds.options[st.speedIndex.coerceIn(TimeSpeeds.options.indices)].multiplierSecondsPerSecond
         val targetSpeedMult = if (st.isPlaying) baseSpeed * (if (st.isReversed) -1.0 else 1.0) else 0.0
@@ -515,6 +622,20 @@ class CosmosGlRenderer(
         orbitDrift += ((if (orbiting) 0.09f else 0f) - orbitDrift) * (1f - exp(-3.2f * dt))
         if (st.mode == CosmosMode.SPACE) targetTheta += orbitDrift * dt
 
+        if (st.mode == CosmosMode.EARTH_SKY && aimVersion != st.clockSyncVersion) {
+            aimVersion = st.clockSyncVersion
+            st.skyAim?.let {
+                skyVelAz = 0f; skyVelAlt = 0f
+                skyTargetAz = it.azimuthDeg.toFloat()
+                skyTargetAlt = it.altitudeDeg.toFloat().coerceIn(-12f, 89.9f)
+                skyAzimuthDeg = skyTargetAz
+                skyAltitudeDeg = skyTargetAlt
+            }
+        }
+        val sceneDt = if (chapter != null && playhead != null) {
+            directCamera(st, chapter, playhead)
+            0f
+        } else dt
         hdrPipeline.beginScenePass()
 
         val labels = ArrayList<ProjectedLabel>(18)
@@ -522,19 +643,19 @@ class CosmosGlRenderer(
 
         when (st.mode) {
             CosmosMode.BLACK_HOLE -> {
-                renderBlackHoleMode(st, dt, labels)
+                renderBlackHoleMode(st, sceneDt, labels)
                 currentYawRad = bhTheta
             }
             CosmosMode.EARTH_SKY -> {
-                renderEarthSkyMode(st, dt, labels)
+                renderEarthSkyMode(st, sceneDt, labels)
                 currentYawRad = (skyAzimuthDeg * PI / 180.0).toFloat()
             }
             CosmosMode.GALAXY -> {
-                renderGalaxyMode(st, dt, labels)
+                renderGalaxyMode(st, sceneDt, labels)
                 currentYawRad = orbitTheta
             }
             CosmosMode.SPACE, CosmosMode.HELICAL -> {
-                renderSolarSystemMode(st, dt, labels)
+                renderSolarSystemMode(st, sceneDt, labels)
                 currentYawRad = orbitTheta
             }
         }
@@ -550,7 +671,7 @@ class CosmosGlRenderer(
         hdrPipeline.finishAndPresent(doBloom, st.settings.exposure * exposureMultiplier, elapsedSec, blurIters,
             bloomStrength = if (helix) 0.055f else 0.35f)
 
-        if (frameStartNs - lastTelemetryEmitNs > 60_000_000L) {
+        if (chapter == null && frameStartNs - lastTelemetryEmitNs > 60_000_000L) {
             lastTelemetryEmitNs = frameStartNs
             val bhTele = computeBlackHoleTelemetry(st)
             onFrameTelemetry(bhTele, labels, currentYawRad, skyAzimuthDeg, skyAltitudeDeg)
@@ -1278,7 +1399,7 @@ class CosmosGlRenderer(
         skyDomeProg.setVec4Array("uPlanetDirs", skyPlanetDirs, 5)
         skyDomeProg.setVec3Array("uPlanetCols", skyPlanetCols, 5)
         skyDomeProg.setFloat("uCloudCover", st.weather.cloudCoverPercent / 100f)
-        skyDomeProg.setFloat("uShowClouds", if (st.settings.liveClouds) 1f else 0f)
+        skyDomeProg.setFloat("uShowClouds", if (st.settings.liveClouds && st.weather.appliesAt(skyEpoch)) 1f else 0f)
         skyDomeProg.setFloat("uHdrScale", hdrScale)
         fsMesh.draw()
 
@@ -1292,8 +1413,10 @@ class CosmosGlRenderer(
         val lstDeg = (AstrophysicsEngine.greenwichSiderealDeg(skyEpoch) + st.selectedCity.lon).toFloat()
         val latDeg = st.selectedCity.lat.toFloat()
         Matrix.setIdentityM(modelM, 0)
-        Matrix.rotateM(modelM, 0, (90f - latDeg), 1f, 0f, 0f)
-        Matrix.rotateM(modelM, 0, -lstDeg, 0f, 1f, 0f)
+        // Equatorial (X, Z, -Y) to east, up, south. A star at RA = LST and
+        // declination = latitude must land at the zenith, not on the eastern horizon.
+        Matrix.rotateM(modelM, 0, latDeg - 90f, 1f, 0f, 0f)
+        Matrix.rotateM(modelM, 0, -90f - lstDeg, 0f, 1f, 0f)
         Matrix.multiplyMM(mvpM, 0, vpM, 0, modelM, 0)
 
         GLES30.glEnable(GLES30.GL_BLEND)
@@ -1313,7 +1436,7 @@ class CosmosGlRenderer(
         }
 
         // 4. Projected Astronomical Labels
-        if (st.settings.labels) {
+        if (st.settings.labels && !st.cinemaMode) {
             val cardinals = listOf(
                 "شمال N" to 0.0, "شرق E" to 90.0, "جنوب S" to 180.0, "غرب W" to 270.0
             )
@@ -1322,7 +1445,7 @@ class CosmosGlRenderer(
                 projectToLabel("card_$az", txt, p, Color(0xFFEBD091), isSubtle = true)?.let { labels.add(it) }
             }
             for (spec in SolarCatalog.planets) {
-                if (spec.id == CelestialBodyId.EARTH) continue
+                if (spec.id != CelestialBodyId.MOON && spec.id != CelestialBodyId.SUN && spec.id !in skyPlanetIds) continue
                 val hz = AstrophysicsEngine.bodyHorizontalAtCity(spec.id, st.selectedCity, skyEpoch)
                 if (hz.altitudeDeg > 1.5) {
                     val p = AstrophysicsEngine.horizontalToUnitVec(hz.altitudeDeg, hz.azimuthDeg) * 120f

@@ -374,15 +374,20 @@ object AstrophysicsEngine {
         val sunHz = sunHorizontalAtCity(city, epochMillis)
         val moonHz = bodyHorizontalAtCity(CelestialBodyId.MOON, city, epochMillis)
 
-        // Start searching rise/set from beginning of current day
-        val dayStart = toAstroTime(epochMillis - 12L * 3600L * 1000L)
+        val dayStart = toAstroTime(java.util.Calendar.getInstance(TimeZone.getTimeZone(city.tzId)).apply {
+            timeInMillis = epochMillis
+            set(java.util.Calendar.HOUR_OF_DAY, 0)
+            set(java.util.Calendar.MINUTE, 0)
+            set(java.util.Calendar.SECOND, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }.timeInMillis)
         val riseTime = searchRiseSet(Body.Sun, obs, Direction.Rise, dayStart, 2.0)
         val setTime = searchRiseSet(Body.Sun, obs, Direction.Set, dayStart, 2.0)
 
         var visibleCount = 0
         for (id in listOf(
             CelestialBodyId.MERCURY, CelestialBodyId.VENUS, CelestialBodyId.MARS,
-            CelestialBodyId.JUPITER, CelestialBodyId.SATURN, CelestialBodyId.MOON
+            CelestialBodyId.JUPITER, CelestialBodyId.SATURN
         )) {
             if (bodyHorizontalAtCity(id, city, epochMillis).altitudeDeg > 0.0) visibleCount++
         }

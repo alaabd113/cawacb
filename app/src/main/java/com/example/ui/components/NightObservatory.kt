@@ -1,0 +1,278 @@
+package com.example.ui.components
+
+import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.domain.*
+import com.example.ui.theme.*
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
+import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+@Composable
+internal fun BodyGlyph(spec: PlanetSpec, modifier: Modifier) {
+    Canvas(modifier) {
+        val ringed = spec.hasRings
+        val r = size.minDimension * (if (ringed) 0.28f else 0.42f)
+        val tint = spec.accentColor
+        fun ring(start: Float) = rotate(-24f) {
+            drawArc(tint.copy(alpha = 0.9f), start, 180f, false,
+                center - Offset(1.77f*r, 0.44f*r), Size(3.54f*r, 0.88f*r), style = Stroke(0.18f*r))
+        }
+        if (ringed) ring(180f)
+        drawCircle(Brush.radialGradient(listOf(Color.White, tint, tint.copy(alpha = 0.45f), ObsidianDeep),
+            center - Offset(r * 0.42f, r * 0.44f), r * 1.6f), r)
+        drawCircle(tint.copy(alpha = 0.52f), r, style = Stroke(0.55.dp.toPx()))
+        if (ringed) ring(0f)
+    }
+}
+
+@Composable
+fun NightObservatory(
+    state: CosmosUiState, onObserve: (Observation) -> Unit,
+    onSave: (Observation) -> Unit, onClose: () -> Unit
+) {
+    var cityId by rememberSaveable { mutableStateOf(state.selectedCity.id) }
+    val city = CityCatalog.cities.first { it.id == cityId }
+    var day by rememberSaveable { mutableIntStateOf(0) }
+    var expanded by remember { mutableStateOf(false) }
+    var library by rememberSaveable { mutableStateOf(false) }
+    val now = rememberSaveable { System.currentTimeMillis() }
+    val dates = remember(city, now) {
+        val fmt = SimpleDateFormat("EEE d MMM", Locale("ar")).apply { timeZone = TimeZone.getTimeZone(city.tzId) }
+        (0..6).map { fmt.format(Date(NightPlanner.window(city, now, it).first)) }
+    }
+    val shape = RoundedCornerShape(20.dp)
+    Box(Modifier.fillMaxSize().testTag("night_planner")
+        .background(Brush.verticalGradient(listOf(Color(0xFF101F38), ObsidianDeep, ObsidianVoid)))
+        .safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
+        Column(Modifier.widthIn(max = 680.dp).fillMaxSize().padding(horizontal = 18.dp)) {
+            Row(Modifier.fillMaxWidth().heightIn(min = 62.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.NightsStay, null, tint = ChampagneGold)
+                Spacer(Modifier.width(10.dp))
+                Text(if (library) "مواعيد الرصد" else "مرصد الليلة", Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleLarge, color = ChampagneBright)
+                TextButton(onClick = { library = !library }, modifier = Modifier.testTag("night_saved")) {
+                    Text(if (library) "المخطّط" else "المحفوظة  ${state.savedNights.size}", color = AstralCyanSoft)
+                }
+                IconButton(onClick = onClose, modifier = Modifier.testTag("night_close")) {
+                    Icon(Icons.Rounded.Close, "إغلاق المرصد", tint = StarlightInk)
+                }
+            }
+            HorizontalDivider(color = HairlineLight)
+            if (library) {
+                Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (state.savedNights.isEmpty()) Text("اختر جرماً ووقتاً في المخطّط واضغط على رمز الحفظ.",
+                        color = NebulaSlate, style = MaterialTheme.typography.bodyMedium)
+                    state.savedNights.forEach { item ->
+                        val spec = SolarCatalog.byId.getValue(item.body)
+                        Row(Modifier.fillMaxWidth().clip(shape).background(ObsidianElevated).padding(8.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            BodyGlyph(spec, Modifier.size(44.dp))
+                            Column(Modifier.weight(1f).clickable { onObserve(item) }.padding(8.dp)) {
+                                Text("${spec.nameAr}  ·  ${item.city.nameAr}", color = ChampagneBright)
+                                Text(item.localTime, color = AstralCyanSoft, fontFamily = JetBrainsMonoFontFamily, fontSize = 12.sp)
+                            }
+                            IconButton(onClick = { onSave(item) }) {
+                                Icon(Icons.Rounded.Bookmark, "إزالة الموعد", tint = ChampagneGold)
+                            }
+                        }
+                    }
+                }
+            } else {
+                Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box {
+                            TextButton(onClick = { expanded = true }, modifier = Modifier.testTag("night_city")) {
+                                Icon(Icons.Rounded.Place, null, Modifier.size(18.dp), tint = ChampagneGold)
+                                Text(city.nameAr, Modifier.padding(horizontal = 5.dp), color = StarlightInk)
+                                Icon(Icons.Rounded.ExpandMore, "تغيير المدينة", tint = NebulaSlate)
+                            }
+                            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                                CityCatalog.cities.forEach { option ->
+                                    DropdownMenuItem(text = { Text(option.nameAr) }, onClick = {
+                                        cityId = option.id
+                                        expanded = false
+                                    }, modifier = Modifier.testTag("night_city_${option.id}"))
+                                }
+                            }
+                        }
+                        Spacer(Modifier.weight(1f))
+                        Text("بتوقيت المدينة المحلي", color = NebulaSlate, style = MaterialTheme.typography.bodySmall)
+                    }
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        dates.forEachIndexed { i, date ->
+                            LuxuryPillButton(if (i == 0) "الليلة · $date" else date, i == day, { day = i },
+                                minHeight = 42.dp, tag = "night_day_$i")
+                        }
+                    }
+                    key(city.id, day) {
+                        var tracks by remember { mutableStateOf<List<NightTrack>?>(null) }
+                        var failed by remember { mutableStateOf(false) }
+                        var retry by remember { mutableIntStateOf(0) }
+                        LaunchedEffect(retry) {
+                            failed = false
+                            try {
+                                tracks = withContext(Dispatchers.Default) {
+                                    NightPlanner.compute(city, NightPlanner.window(city, now, day))
+                                }
+                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                throw e
+                            } catch (_: Exception) {
+                                failed = true
+                            }
+                        }
+                        when {
+                            failed -> TextButton(onClick = { retry++ }) { Text("تعذّر حساب السماء. أعد المحاولة") }
+                            tracks == null -> LinearProgressIndicator(Modifier.fillMaxWidth(), color = AstralCyan)
+                            else -> NightChart(city, checkNotNull(tracks), state.savedNights, onObserve, onSave)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NightChart(city: CityLocation, tracks: List<NightTrack>, saved: List<Observation>,
+                       onObserve: (Observation) -> Unit, onSave: (Observation) -> Unit) {
+    var target by rememberSaveable { mutableIntStateOf(0) }
+    val track = tracks[target]
+    val spec = SolarCatalog.byId.getValue(track.body)
+    var sample by rememberSaveable(target) { mutableIntStateOf(track.best ?: track.highest) }
+    val point = track.points[sample]
+    val item = Observation(city, track.body, point.epoch)
+    val chosen = item in saved
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        tracks.forEachIndexed { i, line ->
+            val body = SolarCatalog.byId.getValue(line.body)
+            val shape = RoundedCornerShape(16.dp)
+            Column(Modifier.width(75.dp).clip(shape)
+                .background(if (target == i) body.accentColor.copy(alpha = 0.14f) else Color(0x0AFFFFFF))
+                .border(1.dp, if (target == i) body.accentColor else HairlineLight, shape)
+                .testTag("night_body_${line.body.name}").clickable { target = i }.padding(vertical = 7.dp),
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                BodyGlyph(body, Modifier.size(32.dp))
+                Text(body.nameAr, color = StarlightInk, style = MaterialTheme.typography.labelMedium)
+                Text(line.best?.let { AstrophysicsEngine.formatLocalTime(line.points[it].epoch, city.tzId) } ?: "—",
+                    color = NebulaSlate, fontSize = 11.sp, fontFamily = JetBrainsMonoFontFamily)
+            }
+        }
+    }
+    LuxuryGlassPanel(modifier = Modifier.fillMaxWidth(), borderColor = HairlineCyan) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("مسار ${spec.nameAr}", Modifier.weight(1f), color = StarlightInk, style = MaterialTheme.typography.titleMedium)
+                Text(item.localTime, fontSize = 12.sp, fontFamily = JetBrainsMonoFontFamily, color = ChampagneGold)
+            }
+            AltitudeChart(track, city, sample) { sample = it }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("الارتفاع  ${point.altitude.roundToInt()}°", color = AstralCyanSoft)
+                Text("السمت  ${point.position.azimuthDeg.roundToInt()}°", color = StarlightInk)
+                Text("الشمس  ${point.sunAltitude.roundToInt()}°", color = ChampagneGold)
+            }
+        }
+    }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(when {
+            point.altitude < 0 -> "تحت الأفق"
+            point.sunAltitude > -6 -> "السماء مضيئة"
+            !point.suitable -> "قريب من الأفق"
+            else -> "ارتفاع مناسب بعد الشفق المدني"
+        }, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
+            color = if (point.suitable) EmeraldStatus else AccretionGlow)
+        track.best?.let { best ->
+            TextButton(onClick = { sample = best }, modifier = Modifier.testTag("night_best")) {
+                Text("أعلى نقطة ليلاً", color = ChampagneGold)
+            }
+        }
+    }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Button(onClick = { onObserve(item) }, enabled = point.suitable,
+            modifier = Modifier.weight(1f).heightIn(min = 52.dp).testTag("night_observe"),
+            colors = ButtonDefaults.buttonColors(containerColor = ChampagneGold, contentColor = ObsidianVoid)) {
+            Text("افتح السماء في هذا الموعد", fontWeight = FontWeight.Bold)
+        }
+        FilledTonalIconButton(onClick = { onSave(item) }, enabled = point.suitable || chosen,
+            modifier = Modifier.size(52.dp).testTag("night_bookmark")) {
+            Icon(if (chosen) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+                if (chosen) "إزالة الموعد" else "حفظ الموعد")
+        }
+    }
+    Text("اسحب على المنحنى لتغيير الوقت كل 10 دقائق. يضيء المسار عندما يبلغ ارتفاع الجرم 10° على الأقل وتكون الشمس 6° أو أكثر تحت الأفق. هذا تقدير هندسي لا يشمل الغيوم أو التلوّث الضوئي.",
+        style = MaterialTheme.typography.bodySmall, color = NebulaSlate, modifier = Modifier.padding(bottom = 18.dp))
+}
+
+@Composable
+private fun AltitudeChart(track: NightTrack, city: CityLocation, index: Int, select: (Int) -> Unit) {
+    val points = track.points
+    val last = points.lastIndex
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        Canvas(Modifier.fillMaxWidth().height(166.dp).testTag("night_curve")
+            .pointerInput(track) { detectTapGestures { select((it.x / size.width * last).roundToInt().coerceIn(0, last)) } }
+            .pointerInput(track) {
+                detectHorizontalDragGestures { change, _ ->
+                    change.consume()
+                    select((change.position.x / size.width * last).roundToInt().coerceIn(0, last))
+                }
+            }) {
+            fun x(i: Int) = size.width * i / last
+            fun y(deg: Double) = size.height * ((95.0 - deg.coerceAtLeast(-15.0)) / 115.0).toFloat()
+            fun xy(i: Int) = Offset(x(i), y(points[i].altitude))
+            val fill = Path().apply { moveTo(0f, y(-15.0)) }
+            for (i in 0..last) {
+                val opacity = ((points[i].sunAltitude + 18) / 28).coerceIn(0.0, 1.0).toFloat()
+                drawRect(ChampagneGold.copy(alpha = opacity * 0.12f), Offset(x(i), 0f), Size(size.width/last + 1f, size.height))
+                fill.lineTo(x(i), y(points[i].altitude))
+            }
+            fill.lineTo(size.width, y(-15.0)); fill.close()
+            drawPath(fill, Brush.verticalGradient(listOf(AstralCyan.copy(alpha = 0.24f), Color.Transparent)))
+            for (a in listOf(0.0, 30.0, 60.0, 90.0)) {
+                drawLine(if (a == 0.0) NebulaSlate else HairlineLight, Offset(0f, y(a)), Offset(size.width, y(a)), 1.dp.toPx())
+            }
+            for (i in 1..last) {
+                if (points[i].altitude < -15 && points[i-1].altitude < -15) continue
+                drawLine(if (points[i].suitable) AstralCyan else NebulaSlate, xy(i-1), xy(i),
+                    if (points[i].suitable) 2.8.dp.toPx() else 1.3.dp.toPx())
+            }
+            drawLine(ChampagneGold.copy(alpha = 0.68f), Offset(x(index), 0f), Offset(x(index), size.height), 1.dp.toPx())
+            drawCircle(ChampagneGold.copy(alpha = 0.22f), 11.dp.toPx(), xy(index))
+            drawCircle(ChampagneGold, 5.dp.toPx(), xy(index))
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            for (i in 0..4) Text(AstrophysicsEngine.formatLocalTime(points[i*last/4].epoch, city.tzId),
+                fontSize = 10.sp, fontFamily = JetBrainsMonoFontFamily, color = NebulaSlate)
+        }
+    }
+}

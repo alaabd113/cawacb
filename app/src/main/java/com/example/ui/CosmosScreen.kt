@@ -53,6 +53,8 @@ import com.example.engine.CosmosGlRenderer
 import com.example.engine.CosmosGlSurfaceView
 import com.example.sensors.SkyGyroscopeController
 import com.example.ui.components.BlackHoleLabHudCard
+import com.example.ui.components.NightObservatory
+import com.example.ui.components.VoyageControls
 import com.example.ui.components.CinemaControls
 import com.example.ui.components.BottomControlDock
 import com.example.ui.components.EarthSkyHudCard
@@ -131,11 +133,23 @@ fun CosmosScreen(
         renderer.updateState(state)
     }
 
+    val sensorsOn = state.gyroscopeEnabled && state.mode == CosmosMode.EARTH_SKY &&
+        state.voyage == null && !state.nightPlannerOpen
+    LaunchedEffect(sensorsOn) {
+        gyroController.setActive(sensorsOn && lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+    }
+
     DisposableEffect(lifecycleOwner, glSurfaceRef) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_RESUME -> glSurfaceRef?.onResume()
+                Lifecycle.Event.ON_RESUME -> {
+                    glSurfaceRef?.onResume()
+                    val current = viewModel.uiState.value
+                    gyroController.setActive(current.gyroscopeEnabled && current.mode == CosmosMode.EARTH_SKY &&
+                        !current.nightPlannerOpen && current.voyage == null)
+                }
                 Lifecycle.Event.ON_PAUSE -> {
+                    viewModel.pauseVoyage()
                     glSurfaceRef?.onPause()
                     gyroController.setActive(false)
                 }
@@ -149,6 +163,9 @@ fun CosmosScreen(
         }
     }
 
+    val exploring = state.voyage == null && !state.nightPlannerOpen
+    BackHandler(enabled = state.nightPlannerOpen) { viewModel.openNightPlanner(false) }
+    BackHandler(enabled = state.voyage != null) { viewModel.exitVoyage() }
     BackHandler(enabled = state.cinemaMode) {
         viewModel.toggleCinemaMode()
     }
@@ -159,8 +176,8 @@ fun CosmosScreen(
                 .fillMaxSize()
                 .background(ObsidianVoid)
         ) {
-            val isWideScreen = maxWidth >= 780.dp
-            val isCompactWidth = maxWidth < 400.dp
+            val isWideScreen = maxWidth >= 700.dp
+            val isCompactWidth = maxWidth < 480.dp || maxHeight < 500.dp
 
             // Layer 1: Full-Bleed Hardware-Accelerated OpenGL ES 3.0 Relativistic Viewport
             if (enableGlSurface) {
@@ -177,7 +194,7 @@ fun CosmosScreen(
             // Layer 2: Dynamic Projected Astronomical Labels
             ProjectedLabelsOverlay(
                 labels = labels,
-                visible = state.settings.labels && !state.cinemaMode
+                visible = state.settings.labels && !state.cinemaMode && exploring
             )
 
             // Layer 3 & 4: Luxury Top Command Bar + Floating Side HUDs (stacked cleanly without overlap)
@@ -188,7 +205,7 @@ fun CosmosScreen(
                     .statusBarsPadding()
             ) {
                 AnimatedVisibility(
-                    visible = !state.cinemaMode,
+                    visible = !state.cinemaMode && exploring,
                     enter = fadeIn() + slideInVertically { -it / 2 },
                     exit = fadeOut() + slideOutVertically { -it / 2 }
                 ) {
@@ -204,7 +221,7 @@ fun CosmosScreen(
                 }
 
                 AnimatedVisibility(
-                    visible = !state.cinemaMode && state.activeDrawer == ActiveDrawer.NONE,
+                    visible = !state.cinemaMode && exploring && state.activeDrawer == ActiveDrawer.NONE,
                     enter = fadeIn(),
                     exit = fadeOut(),
                     modifier = Modifier
@@ -278,7 +295,7 @@ fun CosmosScreen(
 
             // Layer 5: Floating Bottom Control Dock
             AnimatedVisibility(
-                visible = !state.cinemaMode && state.activeDrawer == ActiveDrawer.NONE,
+                visible = !state.cinemaMode && exploring && state.activeDrawer == ActiveDrawer.NONE,
                 enter = fadeIn() + slideInVertically { it / 2 },
                 exit = fadeOut() + slideOutVertically { it / 2 },
                 modifier = Modifier.align(Alignment.BottomCenter)
@@ -286,11 +303,12 @@ fun CosmosScreen(
                 BottomControlDock(
                     state = state,
                     onSelectBody = viewModel::selectBody,
-                    onSelectBlackHole = { viewModel.selectMode(CosmosMode.BLACK_HOLE) },
                     onTogglePlay = viewModel::togglePlay,
                     onToggleReverse = viewModel::toggleReverse,
                     onResetNow = viewModel::resetToNow,
                     onSelectSpeed = viewModel::selectSpeed,
+                    onVoyage = viewModel::startVoyage,
+                    onNight = { viewModel.openNightPlanner(true) },
                     onOpenStudio = { viewModel.openDrawer(ActiveDrawer.STUDIO) },
                     onToggleSpacetime = viewModel::toggleSpacetimeGrid,
                     onOpenPlaces = { viewModel.openDrawer(ActiveDrawer.PLACES) },
@@ -328,6 +346,16 @@ fun CosmosScreen(
                     onExposure = viewModel::cycleCinemaExposure,
                     onExit = viewModel::toggleCinemaMode
                 )
+            }
+
+            if (state.nightPlannerOpen) {
+                NightObservatory(state, viewModel::observe, viewModel::toggleObservation) {
+                    viewModel.openNightPlanner(false)
+                }
+            }
+            state.voyage?.let {
+                VoyageControls(it, viewModel::toggleVoyage, viewModel::seekVoyage,
+                    viewModel::exitVoyage, ::captureScene, saving)
             }
 
             // Layer 8: Luxury Champagne Toast Notification
