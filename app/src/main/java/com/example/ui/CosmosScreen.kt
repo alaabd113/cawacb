@@ -7,18 +7,21 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -27,6 +30,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -204,7 +208,8 @@ fun CosmosScreen(
             Column(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .fillMaxWidth()
+                    .fillMaxSize()
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
                     .statusBarsPadding()
             ) {
                 AnimatedVisibility(
@@ -223,100 +228,65 @@ fun CosmosScreen(
                     )
                 }
 
-                AnimatedVisibility(
-                    visible = !state.cinemaMode && exploring && state.activeDrawer == ActiveDrawer.NONE,
-                    enter = fadeIn(),
-                    exit = fadeOut(),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 16.dp, end = 16.dp, top = 8.dp)
-                ) {
-                    if (isWideScreen) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.Top
-                        ) {
-                            if (state.mode == CosmosMode.SPACE || state.mode == CosmosMode.GALAXY) {
-                                TelemetryInfoCard(
-                                    state = state,
-                                    onToggleExpand = viewModel::toggleInfoExpanded
-                                )
-                            } else {
-                                Spacer(Modifier.width(1.dp))
-                            }
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                if (state.mode == CosmosMode.HELICAL) {
-                                    HelicalVortexHudCard(state, viewModel::selectHelixShot, viewModel::toggleHelixGlow)
-                                }
-                                if (state.mode == CosmosMode.EARTH_SKY) {
-                                    EarthSkyHudCard(
-                                        state = state,
-                                        onToggleGyro = {
-                                            viewModel.toggleGyroscope { enable -> gyroController.setActive(enable) }
-                                        }
-                                    )
-                                }
-                                if (state.mode == CosmosMode.BLACK_HOLE) {
-                                    BlackHoleLabHudCard(
-                                        state = state,
-                                        onSelectPreset = viewModel::selectBlackHolePreset,
-                                        onToggleDive = viewModel::toggleDiveToHorizon,
-                                        onOpenPhysicsSheet = { viewModel.openDrawer(ActiveDrawer.BLACK_HOLE) }
-                                    )
-                                }
-                            }
-                        }
-                    } else {
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
+                // Reserve the dock's measured height, including navigation insets and wrapped text.
+                // Only the card scrolls, so the rest of the viewport still receives GL gestures.
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    val oppositeSide = isWideScreen && state.mode != CosmosMode.SPACE && state.mode != CosmosMode.GALAXY
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = !state.cinemaMode && exploring && state.activeDrawer == ActiveDrawer.NONE,
+                        enter = fadeIn(), exit = fadeOut(),
+                        modifier = Modifier.align(if (oppositeSide) Alignment.TopEnd else Alignment.TopStart)
+                            .padding(start = 16.dp, end = 16.dp, top = 8.dp)
+                    ) {
+                        key(state.mode) {
+                            val card = Modifier.verticalScroll(rememberScrollState())
                             when (state.mode) {
-                                CosmosMode.HELICAL -> HelicalVortexHudCard(state, viewModel::selectHelixShot, viewModel::toggleHelixGlow)
+                                CosmosMode.HELICAL -> HelicalVortexHudCard(
+                                    state, viewModel::selectHelixShot, viewModel::toggleHelixGlow, card
+                                )
                                 CosmosMode.EARTH_SKY -> EarthSkyHudCard(
-                                    state = state,
+                                    state = state, modifier = card,
                                     onToggleGyro = {
                                         viewModel.toggleGyroscope { enable -> gyroController.setActive(enable) }
                                     }
                                 )
                                 CosmosMode.BLACK_HOLE -> BlackHoleLabHudCard(
-                                    state = state,
+                                    state = state, modifier = card,
                                     onSelectPreset = viewModel::selectBlackHolePreset,
                                     onToggleDive = viewModel::toggleDiveToHorizon,
                                     onOpenPhysicsSheet = { viewModel.openDrawer(ActiveDrawer.BLACK_HOLE) }
                                 )
                                 else -> TelemetryInfoCard(
-                                    state = state,
+                                    state = state, modifier = card,
                                     onToggleExpand = viewModel::toggleInfoExpanded
                                 )
                             }
                         }
                     }
                 }
-            }
 
-            // Layer 5: Floating Bottom Control Dock
-            AnimatedVisibility(
-                visible = !state.cinemaMode && exploring && state.activeDrawer == ActiveDrawer.NONE,
-                enter = fadeIn() + slideInVertically { it / 2 },
-                exit = fadeOut() + slideOutVertically { it / 2 },
-                modifier = Modifier.align(Alignment.BottomCenter)
-            ) {
-                BottomControlDock(
-                    state = state,
-                    onSelectBody = viewModel::selectBody,
-                    onTogglePlay = viewModel::togglePlay,
-                    onToggleReverse = viewModel::toggleReverse,
-                    onResetNow = viewModel::resetToNow,
-                    onSelectSpeed = viewModel::selectSpeed,
-                    onVoyage = viewModel::startVoyage,
-                    onNight = { viewModel.openNightPlanner(true) },
-                    onOpenStudio = { viewModel.openDrawer(ActiveDrawer.STUDIO) },
-                    onToggleSpacetime = viewModel::toggleSpacetimeGrid,
-                    onOpenPlaces = { viewModel.openDrawer(ActiveDrawer.PLACES) },
-                    onOpenSettings = { viewModel.openDrawer(ActiveDrawer.SETTINGS) }
-                )
+                // Layer 5: Floating Bottom Control Dock
+                AnimatedVisibility(
+                    visible = !state.cinemaMode && exploring && state.activeDrawer == ActiveDrawer.NONE,
+                    enter = fadeIn() + slideInVertically { it / 2 },
+                    exit = fadeOut() + slideOutVertically { it / 2 },
+                    modifier = Modifier.align(Alignment.CenterHorizontally)
+                ) {
+                    BottomControlDock(
+                        state = state,
+                        onSelectBody = viewModel::selectBody,
+                        onTogglePlay = viewModel::togglePlay,
+                        onToggleReverse = viewModel::toggleReverse,
+                        onResetNow = viewModel::resetToNow,
+                        onSelectSpeed = viewModel::selectSpeed,
+                        onVoyage = viewModel::startVoyage,
+                        onNight = { viewModel.openNightPlanner(true) },
+                        onOpenStudio = { viewModel.openDrawer(ActiveDrawer.STUDIO) },
+                        onToggleSpacetime = viewModel::toggleSpacetimeGrid,
+                        onOpenPlaces = { viewModel.openDrawer(ActiveDrawer.PLACES) },
+                        onOpenSettings = { viewModel.openDrawer(ActiveDrawer.SETTINGS) }
+                    )
+                }
             }
 
             // Layer 6: Luxury Interactive Sheets (Studio, Places, Black Hole Physics, Settings)
