@@ -12,8 +12,11 @@ import android.provider.MediaStore
 import android.view.PixelCopy
 import java.io.File
 import java.io.FileOutputStream
+import java.util.concurrent.Executors
 
 object SnapshotSaver {
+    private val writer = Executors.newSingleThreadExecutor()
+
     fun captureAndSave(
         context: Context,
         surfaceView: GLSurfaceView,
@@ -26,29 +29,26 @@ object SnapshotSaver {
             return
         }
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-            try {
-                PixelCopy.request(
-                    surfaceView,
-                    bitmap,
-                    { copyResult ->
-                        if (copyResult == PixelCopy.SUCCESS) {
-                            val saved = saveBitmapToGallery(context, bitmap)
+        val main = Handler(Looper.getMainLooper())
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        try {
+            PixelCopy.request(surfaceView, bitmap, { result ->
+                if (result != PixelCopy.SUCCESS) {
+                    bitmap.recycle()
+                    onResult(false)
+                } else {
+                    writer.execute {
+                        val saved = try {
+                            saveBitmapToGallery(context.applicationContext, bitmap)
+                        } finally {
                             bitmap.recycle()
-                            onResult(saved)
-                        } else {
-                            bitmap.recycle()
-                            onResult(false)
                         }
-                    },
-                    Handler(Looper.getMainLooper())
-                )
-            } catch (_: Exception) {
-                bitmap.recycle()
-                onResult(false)
-            }
-        } else {
+                        main.post { onResult(saved) }
+                    }
+                }
+            }, main)
+        } catch (_: IllegalArgumentException) {
+            bitmap.recycle()
             onResult(false)
         }
     }
@@ -66,20 +66,25 @@ object SnapshotSaver {
                 val resolver = context.contentResolver
                 val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
                     ?: return false
-                resolver.openOutputStream(uri)?.use { out ->
-                    bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
-                } ?: return false
-                values.clear()
-                values.put(MediaStore.Images.Media.IS_PENDING, 0)
-                resolver.update(uri, values, null, null)
-                true
+                var published = false
+                try {
+                    val encoded = resolver.openOutputStream(uri)?.use { out ->
+                        bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+                    }
+                    if (encoded != true) return false
+                    values.clear()
+                    values.put(MediaStore.Images.Media.IS_PENDING, 0)
+                    published = resolver.update(uri, values, null, null) > 0
+                    published
+                } finally {
+                    if (!published) resolver.delete(uri, null, null)
+                }
             } else {
                 val dir = context.getExternalFilesDir(Environment.DIRECTORY_PICTURES) ?: context.filesDir
                 val file = File(dir, filename)
                 FileOutputStream(file).use { out ->
                     bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
                 }
-                true
             }
         } catch (_: Exception) {
             false

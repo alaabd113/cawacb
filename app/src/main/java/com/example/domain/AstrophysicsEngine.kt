@@ -374,15 +374,20 @@ object AstrophysicsEngine {
         val sunHz = sunHorizontalAtCity(city, epochMillis)
         val moonHz = bodyHorizontalAtCity(CelestialBodyId.MOON, city, epochMillis)
 
-        // Start searching rise/set from beginning of current day
-        val dayStart = toAstroTime(epochMillis - 12L * 3600L * 1000L)
+        val dayStart = toAstroTime(java.util.Calendar.getInstance(TimeZone.getTimeZone(city.tzId)).apply {
+            timeInMillis = epochMillis
+            set(java.util.Calendar.HOUR_OF_DAY, 0)
+            set(java.util.Calendar.MINUTE, 0)
+            set(java.util.Calendar.SECOND, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }.timeInMillis)
         val riseTime = searchRiseSet(Body.Sun, obs, Direction.Rise, dayStart, 2.0)
         val setTime = searchRiseSet(Body.Sun, obs, Direction.Set, dayStart, 2.0)
 
         var visibleCount = 0
         for (id in listOf(
             CelestialBodyId.MERCURY, CelestialBodyId.VENUS, CelestialBodyId.MARS,
-            CelestialBodyId.JUPITER, CelestialBodyId.SATURN, CelestialBodyId.MOON
+            CelestialBodyId.JUPITER, CelestialBodyId.SATURN
         )) {
             if (bodyHorizontalAtCity(id, city, epochMillis).altitudeDeg > 0.0) visibleCount++
         }
@@ -434,18 +439,31 @@ object AstrophysicsEngine {
         return 0.5 * (2.0 * (1.0 + cos((2.0 / 3.0) * acos(-a))))
     }
 
-    /** Gravitational time dilation dτ/dt as percentage [0..100] at radius r (in r_s). */
-    fun kerrTimeDilationPercent(radiusRs: Double, spinA: Double): Double {
-        val rH = kerrEventHorizon(spinA)
-        val ratio = (1.0 - rH / max(radiusRs, rH + 1e-4)).coerceIn(0.0, 1.0)
-        return sqrt(ratio) * 100.0
+    /**
+     * Kerr lapse squared for a locally non-rotating observer (ZAMO).
+     * Boyer-Lindquist polar angle measured from the spin axis, distances in r_s.
+     * Factor Delta at the horizons and divide numerator and denominator by r^4.
+     * The zero inside r+ is a display limit, where no stationary ZAMO exists.
+     */
+    private fun lapseSquared(radiusRs: Double, spinA: Double, polarRad: Double): Double {
+        val outer = kerrEventHorizon(spinA)
+        if (radiusRs <= outer) return 0.0
+        val invR = 1.0 / radiusRs
+        val aOverR = 0.5 * spinA.coerceIn(0.0, 0.998) * invR
+        val a2 = aOverR * aOverR
+        val mu = cos(polarRad)
+        val sigma = 1.0 + a2 * mu * mu
+        val delta = (1.0 - outer * invR) * (1.0 - (1.0 - outer) * invR)
+        val area = (1.0 + a2) * (1.0 + a2) - a2 * delta * (1.0 - mu * mu)
+        return (delta * sigma / area).coerceIn(0.0, 1.0)
     }
 
-    /** Relativistic escape velocity in units of c [0..1] at radius r (in r_s). */
-    fun kerrEscapeVelocityC(radiusRs: Double, spinA: Double): Double {
-        val rH = kerrEventHorizon(spinA)
-        return sqrt((rH / max(radiusRs, rH + 1e-4)).coerceIn(0.0, 1.0))
-    }
+    fun kerrTimeDilationPercent(radiusRs: Double, spinA: Double, polarRad: Double = PI / 2.0): Double =
+        100.0 * sqrt(lapseSquared(radiusRs, spinA, polarRad))
+
+    /** Local launch speed for zero angular momentum and unit specific energy at infinity. */
+    fun kerrEscapeVelocityC(radiusRs: Double, spinA: Double, polarRad: Double = PI / 2.0): Double =
+        sqrt(1.0 - lapseSquared(radiusRs, spinA, polarRad))
 
     /** Relativistic precessing rosette orbit for star S2 around Sagittarius A*. */
     fun s2StarPosition(phaseRad: Double): Vec3 {

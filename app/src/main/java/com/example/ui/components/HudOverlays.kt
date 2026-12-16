@@ -20,7 +20,8 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.absoluteOffset
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -32,7 +33,6 @@ import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.RocketLaunch
 import androidx.compose.material.icons.rounded.ScreenRotation
-import androidx.compose.material.icons.rounded.Thermostat
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -40,6 +40,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -57,6 +60,7 @@ import com.example.domain.BlackHolePreset
 import com.example.domain.CosmosMode
 import com.example.domain.CosmosUiState
 import com.example.domain.ProjectedLabel
+import com.example.domain.appliesAt
 import com.example.ui.theme.AccretionAmber
 import com.example.ui.theme.AccretionGlow
 import com.example.ui.theme.AstralCyan
@@ -88,7 +92,8 @@ fun ProjectedLabelsOverlay(
             val pxY = (lbl.yNorm * maxPxH).roundToInt()
             Box(
                 modifier = Modifier
-                    .offset { IntOffset((pxX - 54).coerceIn(8, (maxPxW - 140).toInt().coerceAtLeast(8)), pxY.coerceIn(24, (maxPxH - 60).toInt().coerceAtLeast(24))) }
+                    .align(AbsoluteAlignment.TopLeft)
+                    .absoluteOffset { IntOffset((pxX - 54).coerceIn(8, (maxPxW - 140).toInt().coerceAtLeast(8)), pxY.coerceIn(24, (maxPxH - 60).toInt().coerceAtLeast(24))) }
                     .then(
                         if (!lbl.isSubtle) {
                             Modifier
@@ -229,45 +234,58 @@ fun TelemetryInfoCard(
 @Composable
 fun HelicalVortexHudCard(
     state: CosmosUiState,
+    onShot: (Boolean) -> Unit,
+    onGlow: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val ht = state.helicalTelemetry
+    var expanded by remember { mutableStateOf(false) }
     LuxuryGlassPanel(
-        modifier = modifier
-            .widthIn(min = 225.dp, max = 285.dp)
-            .testTag("helical_vortex_hud"),
+        modifier = modifier.widthIn(max = 266.dp).testTag("helical_vortex_hud"),
         shape = RoundedCornerShape(18.dp),
         borderColor = HairlineCyan,
-        contentPadding = PaddingValues(11.dp)
+        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Column {
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                    .clickable { expanded = !expanded }.defaultMinSize(minHeight = 40.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(
-                    text = "الدوّامة الحلزونية الشمسية",
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                    color = ChampagneGold
-                )
-                Text(
-                    text = "230 كم/ث",
-                    fontFamily = JetBrainsMonoFontFamily,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = AstralCyan
-                )
+                Text("رحلة الشمس", color = ChampagneGold, style = MaterialTheme.typography.titleSmall)
+                Text("920 يومًا", color = AstralCyanSoft, style = MaterialTheme.typography.labelMedium)
+                Icon(Icons.Rounded.ExpandMore, "تفاصيل المسار",
+                    Modifier.rotate(if (expanded) 180f else 0f), tint = StarlightInk)
             }
-            TelemetryRow("السرعة المجرية", ht.galacticSpeedKmh, AstralCyanSoft)
-            TelemetryRow("مسار الشمس", ht.apexTargetAr, ChampagneGold)
-            TelemetryRow(
-                "المسافة المقطوعة",
-                com.example.domain.AstrophysicsEngine.formatKmAr(ht.distanceTraveledKm),
-                AccretionGlow
-            )
-            TelemetryRow("السنة المجرية", ht.galacticYearAr, StarlightInk)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                HelixOption("بانوراما", !state.helixTunnel, "helix_panorama", Modifier.weight(1f)) { onShot(false) }
+                HelixOption("نفق", state.helixTunnel, "helix_tunnel", Modifier.weight(1f)) { onShot(true) }
+                HelixOption(if (state.helixGlow) "وهج خفيف" else "بلا وهج",
+                    state.helixGlow, "helix_glow", Modifier.weight(1.2f), onGlow)
+            }
+            AnimatedVisibility(expanded) {
+                Column(Modifier.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    TelemetryRow("السرعة المجرية", ht.galacticSpeedKmh, AstralCyanSoft)
+                    TelemetryRow("المسافة المقطوعة",
+                        com.example.domain.AstrophysicsEngine.formatKmAr(ht.distanceTraveledKm), AccretionGlow)
+                    TelemetryRow("السنة المجرية", ht.galacticYearAr, StarlightInk)
+                    Text("كل علامة ذهبية تمثّل 30 يومًا. حركة الشمس خطّية تقريبية." +
+                        if (state.settings.trueScale) "" else " المسافات مضغوطة للعرض.",
+                        color = AstralCyanSoft, style = MaterialTheme.typography.bodySmall)
+                }
+            }
         }
+    }
+}
+
+@Composable
+private fun HelixOption(title: String, active: Boolean, tag: String, modifier: Modifier, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(12.dp)
+    Box(modifier.defaultMinSize(minHeight = 48.dp).testTag(tag)
+        .consoleKey(shape, if (active) Finish.INSET else Finish.STEEL, active = active, onClick = onClick),
+        contentAlignment = Alignment.Center) {
+        Text(title, color = if (active) AstralCyan else StarlightInk, style = MaterialTheme.typography.labelMedium)
     }
 }
 
@@ -278,6 +296,7 @@ fun EarthSkyHudCard(
     modifier: Modifier = Modifier
 ) {
     val sky = state.skyTelemetry
+    val weatherValid = state.weather.appliesAt(state.simEpochMillis)
     val headingDeg = ((sky.cameraAzimuthDeg % 360f) + 360f) % 360f
     val cardinalAr = when {
         headingDeg < 22.5f || headingDeg >= 337.5f -> "شمال N"
@@ -324,6 +343,10 @@ fun EarthSkyHudCard(
                 )
             }
 
+            TelemetryRow(if (state.isPlaying && !state.isReversed && state.speedIndex == 0 &&
+                kotlin.math.abs(state.simEpochMillis - System.currentTimeMillis()) < 60_000) "الوقت المحلي" else "محاكاة محلية",
+                com.example.domain.Observation(state.selectedCity, state.selectedBody, state.simEpochMillis).localTime, AstralCyanSoft)
+
             // Real Moon Phase & Illumination % from Astronomy Engine
             TelemetryRow(
                 "طور القمر",
@@ -344,10 +367,11 @@ fun EarthSkyHudCard(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Rounded.Cloud, contentDescription = null, tint = AstralCyan, modifier = Modifier.size(14.dp))
                     Spacer(Modifier.width(5.dp))
-                    Text("الغيوم الحية", style = MaterialTheme.typography.bodySmall, color = NebulaSlate)
+                    Text("الغيوم", style = MaterialTheme.typography.bodySmall, color = NebulaSlate)
                 }
                 Text(
-                    text = "${state.weather.cloudCoverPercent}% · ${state.weather.descriptionAr}",
+                    text = if (weatherValid) "${state.weather.cloudCoverPercent}% · ${state.weather.descriptionAr}"
+                        else "لا تتوفر بيانات لهذا الوقت",
                     style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.sp),
                     color = AstralCyanSoft
                 )
@@ -357,13 +381,9 @@ fun EarthSkyHudCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("gyro_toggle_button")
-                    .defaultMinSize(minHeight = 40.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(
-                        if (state.gyroscopeEnabled) AstralCyan.copy(alpha = 0.24f) else AstralCyan.copy(alpha = 0.12f)
-                    )
-                    .border(0.85.dp, HairlineCyan, RoundedCornerShape(12.dp))
-                    .clickable(onClick = onToggleGyro)
+                    .defaultMinSize(minHeight = 48.dp)
+                    .consoleKey(RoundedCornerShape(12.dp), if (state.gyroscopeEnabled) Finish.INSET else Finish.STEEL,
+                        AstralCyanSoft, state.gyroscopeEnabled, onClick = onToggleGyro)
                     .padding(horizontal = 10.dp, vertical = 7.dp),
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically
@@ -434,9 +454,9 @@ fun BlackHoleLabHudCard(
 
             TelemetryRow("البعد النسبي", String.format(Locale.US, "%.2f r_s", state.bhTelemetry.distanceRs), AstralCyanSoft)
             TelemetryRow("سريان الزمن", String.format(Locale.US, "%.1f%%", state.bhTelemetry.timeDilationPercent), ChampagneGold)
-            TelemetryRow("سرعة الإفلات", String.format(Locale.US, "%.3f c", state.bhTelemetry.escapeVelocityC), AccretionAmber)
+            TelemetryRow("الإفلات الشعاعي", String.format(Locale.US, "%.3f c", state.bhTelemetry.escapeVelocityC), AccretionAmber)
 
-            // Live Dual Relativistic Clocks (Spacecraft Proper Time vs Distant Earth Coordinate Time)
+            // Live Dual Relativistic Clocks (local ZAMO vs distant observer)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -447,7 +467,7 @@ fun BlackHoleLabHudCard(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Column {
-                    Text("ساعة المركبة", style = MaterialTheme.typography.labelSmall, color = NebulaSlate)
+                    Text("الراصد المحلي", style = MaterialTheme.typography.labelSmall, color = NebulaSlate)
                     Text(
                         text = com.example.domain.AstrophysicsEngine.formatMissionClock(state.bhTelemetry.shipClockSec),
                         fontFamily = JetBrainsMonoFontFamily,
@@ -457,7 +477,7 @@ fun BlackHoleLabHudCard(
                     )
                 }
                 Column(horizontalAlignment = Alignment.End) {
-                    Text("ساعة الأرض", style = MaterialTheme.typography.labelSmall, color = NebulaSlate)
+                    Text("الراصد البعيد", style = MaterialTheme.typography.labelSmall, color = NebulaSlate)
                     Text(
                         text = com.example.domain.AstrophysicsEngine.formatMissionClock(state.bhTelemetry.earthClockSec),
                         fontFamily = JetBrainsMonoFontFamily,
@@ -476,14 +496,9 @@ fun BlackHoleLabHudCard(
                     modifier = Modifier
                         .weight(1f)
                         .testTag("bh_dive_button")
-                        .defaultMinSize(minHeight = 40.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(
-                            if (state.blackHole.divingToHorizon) AccretionAmber.copy(alpha = 0.34f)
-                            else AccretionAmber.copy(alpha = 0.16f)
-                        )
-                        .border(0.9.dp, HairlineAmber, RoundedCornerShape(12.dp))
-                        .clickable(onClick = onToggleDive)
+                        .defaultMinSize(minHeight = 48.dp)
+                        .consoleKey(RoundedCornerShape(12.dp), if (state.blackHole.divingToHorizon) Finish.INSET else Finish.STEEL,
+                            AccretionGlow, state.blackHole.divingToHorizon, onClick = onToggleDive)
                         .padding(horizontal = 8.dp, vertical = 7.dp),
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically
@@ -501,11 +516,8 @@ fun BlackHoleLabHudCard(
                 Row(
                     modifier = Modifier
                         .testTag("bh_physics_button")
-                        .defaultMinSize(minHeight = 40.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(Color(0x14FFFFFF))
-                        .border(0.8.dp, HairlineLight, RoundedCornerShape(12.dp))
-                        .clickable(onClick = onOpenPhysicsSheet)
+                        .defaultMinSize(minHeight = 48.dp)
+                        .consoleKey(onClick = onOpenPhysicsSheet)
                         .padding(horizontal = 10.dp, vertical = 7.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {

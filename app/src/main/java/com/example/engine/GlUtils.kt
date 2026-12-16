@@ -124,8 +124,13 @@ object GlUtils {
             if (clampS) GLES30.GL_CLAMP_TO_EDGE else GLES30.GL_REPEAT
         )
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
+        GLES30.glGetError() // Isolate upload errors from earlier draw calls.
         GLUtils.texImage2D(GLES30.GL_TEXTURE_2D, 0, bitmap, 0)
         GLES30.glGenerateMipmap(GLES30.GL_TEXTURE_2D)
+        if (GLES30.glGetError() != GLES30.GL_NO_ERROR) {
+            GLES30.glDeleteTextures(1, ids, 0)
+            return 0
+        }
         // Sharper textures at glancing angles when the GPU supports anisotropic filtering
         val extensions = GLES30.glGetString(GLES30.GL_EXTENSIONS) ?: ""
         if (extensions.contains("GL_EXT_texture_filter_anisotropic")) {

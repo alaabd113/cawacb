@@ -1,12 +1,15 @@
 package com.example.viewmodel
 
 import android.app.Application
-import android.graphics.Bitmap
+import android.os.SystemClock
+import com.example.domain.Voyage
+import com.example.domain.Observation
+import com.example.domain.WeatherInfo
+import kotlinx.coroutines.flow.collect
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.audio.SpatialAudio8DEngine
 import com.example.data.PlanetTexKey
-import com.example.data.PlanetTextureLoader
 import com.example.data.PreferencesRepository
 import com.example.data.WeatherRepository
 import com.example.domain.ActiveDrawer
@@ -41,7 +44,6 @@ class CosmosViewModel(
 ) : AndroidViewModel(application) {
 
     private val weatherRepo = WeatherRepository()
-    private val textureLoader = PlanetTextureLoader()
     private val prefsRepo = PreferencesRepository(application.applicationContext)
     val audio8D = SpatialAudio8DEngine()
 
@@ -62,8 +64,8 @@ class CosmosViewModel(
     private val _projectedLabels = MutableStateFlow<List<ProjectedLabel>>(emptyList())
     val projectedLabels: StateFlow<List<ProjectedLabel>> = _projectedLabels.asStateFlow()
 
+    private var weatherJob: Job? = null
     private var toastJob: Job? = null
-    private var texturesStarted = false
     private var lastSkyRefreshMs = 0L
 
     init {
@@ -79,6 +81,10 @@ class CosmosViewModel(
                 )
             }
             fetchWeatherForCity(city)
+        }
+
+        viewModelScope.launch {
+            prefsRepo.savedNights.collect { nights -> _uiState.update { it.copy(savedNights = nights) } }
         }
 
         // Smooth splash reveal (fade out automatically after luxury intro)
@@ -97,14 +103,14 @@ class CosmosViewModel(
                 lastTickMs = now
 
                 val st = _uiState.value
-                if (st.isPlaying) {
+                if (st.isPlaying && st.voyage == null) {
                     val speed = TimeSpeeds.options[st.speedIndex].multiplierSecondsPerSecond
                     val dir = if (st.isReversed) -1.0 else 1.0
                     val simDeltaSec = realDtSec * speed
                     val nextEpoch = st.simEpochMillis + (simDeltaSec * dir * 1000.0).toLong()
                     val telemetry = AstrophysicsEngine.computeBodyTelemetry(st.selectedBody, nextEpoch)
 
-                    val nextHelical = if (st.mode == CosmosMode.HELICAL || st.settings.helicalMotion) {
+                    val nextHelical = if (st.mode == CosmosMode.HELICAL) {
                         st.helicalTelemetry.copy(
                             distanceTraveledKm = st.helicalTelemetry.distanceTraveledKm +
                                 simDeltaSec * AstrophysicsEngine.GALACTIC_SPEED_KMS
@@ -134,22 +140,8 @@ class CosmosViewModel(
         }
     }
 
-    fun startStreamingNasaTextures(onTextureReady: (PlanetTexKey, Bitmap) -> Unit) {
-        if (texturesStarted) return
-        texturesStarted = true
-        val keys = PlanetTexKey.entries
-        _uiState.update { it.copy(texturesTotalCount = keys.size, texturesLoadedCount = 0) }
-        viewModelScope.launch {
-            for (key in keys) {
-                launch {
-                    val bmp = textureLoader.loadTextureBitmap(key)
-                    if (bmp != null) {
-                        onTextureReady(key, bmp)
-                    }
-                    _uiState.update { it.copy(texturesLoadedCount = it.texturesLoadedCount + 1) }
-                }
-            }
-        }
+    fun onTextureProgress(uploaded: Int) {
+        _uiState.update { it.copy(texturesTotalCount = PlanetTexKey.entries.size, texturesLoadedCount = uploaded) }
     }
 
     fun onRendererTelemetry(
@@ -159,6 +151,7 @@ class CosmosViewModel(
         skyAzDeg: Float = 180f,
         skyAltDeg: Float = 24f
     ) {
+        if (_uiState.value.voyage != null) return
         _projectedLabels.value = labels
         val st = _uiState.value
         audio8D.updateTelemetry(st.mode, bhTelemetry.distanceRs.toFloat(), cameraYawRad)
@@ -176,11 +169,67 @@ class CosmosViewModel(
         }
     }
 
+    fun openNightPlanner(open: Boolean) {
+        _uiState.update { it.copy(nightPlannerOpen = open, activeDrawer = ActiveDrawer.NONE, toastMessage = null,
+            clockSyncVersion = it.clockSyncVersion + if (open) 0L else 1L) }
+    }
+
+    fun toggleObservation(item: Observation) {
+        viewModelScope.launch {
+            try {
+                prefsRepo.toggleNight(item)
+            } catch (_: java.io.IOException) {
+                showToast("تعذّر حفظ الموعد على الجهاز")
+            }
+        }
+    }
+
+    fun observe(item: Observation) {
+        val aim = AstrophysicsEngine.bodyHorizontalAtCity(item.body, item.city, item.epoch)
+        val sky = AstrophysicsEngine.computeSkyTelemetry(item.city, item.epoch,
+            aim.azimuthDeg.toFloat(), aim.altitudeDeg.toFloat())
+        val changedCity = _uiState.value.selectedCity != item.city
+        _uiState.update {
+            it.copy(mode = CosmosMode.EARTH_SKY, selectedCity = item.city, skyAim = aim,
+                simEpochMillis = item.epoch, skyTelemetry = sky, speedIndex = 0,
+                isPlaying = false, isReversed = false, gyroscopeEnabled = false,
+                bodyTelemetry = AstrophysicsEngine.computeBodyTelemetry(it.selectedBody, item.epoch),
+                clockSyncVersion = it.clockSyncVersion + 1, nightPlannerOpen = false,
+                settings = it.settings.copy(helicalMotion = false),
+                weather = if (changedCity) WeatherInfo() else it.weather)
+        }
+        if (changedCity) {
+            persistSettings()
+            fetchWeatherForCity(item.city)
+        }
+        showToast("${SolarCatalog.byId.getValue(item.body).nameAr} · ${item.localTime}")
+    }
+
+    fun startVoyage() {
+        _uiState.update { it.copy(voyage = Voyage(SystemClock.elapsedRealtime()), toastMessage = null) }
+    }
+
+    fun toggleVoyage() {
+        _uiState.update { it.copy(voyage = it.voyage?.toggle(SystemClock.elapsedRealtime())) }
+    }
+
+    fun pauseVoyage() {
+        _uiState.update { it.copy(voyage = it.voyage?.pause(SystemClock.elapsedRealtime())) }
+    }
+
+    fun seekVoyage(index: Int) {
+        _uiState.update { it.copy(voyage = it.voyage?.seek(index, SystemClock.elapsedRealtime())) }
+    }
+
+    fun exitVoyage() {
+        _uiState.update { it.copy(voyage = null, clockSyncVersion = it.clockSyncVersion + 1L) }
+    }
+
     fun selectMode(mode: CosmosMode) {
         audio8D.triggerChime(if (mode == CosmosMode.BLACK_HOLE) 396f else 587f)
         _uiState.update { cur ->
             val updatedSettings = cur.settings.copy(
-                helicalMotion = if (mode == CosmosMode.HELICAL) true else if (mode == CosmosMode.SPACE) false else cur.settings.helicalMotion
+                helicalMotion = mode == CosmosMode.HELICAL
             )
             // Automatically engage breathtaking 30d/sec vortex flow when entering Helical mode!
             val nextSpeedIdx = when {
@@ -189,14 +238,21 @@ class CosmosViewModel(
                 mode == CosmosMode.SPACE && cur.mode == CosmosMode.HELICAL -> 2
                 else -> cur.speedIndex
             }
-            val nextSky = if (mode == CosmosMode.EARTH_SKY) {
-                AstrophysicsEngine.computeSkyTelemetry(cur.selectedCity, cur.simEpochMillis)
+            val now = System.currentTimeMillis()
+            val skyMode = mode == CosmosMode.EARTH_SKY
+            val nextSky = if (skyMode) {
+                AstrophysicsEngine.computeSkyTelemetry(cur.selectedCity, now)
             } else cur.skyTelemetry
 
             cur.copy(
                 mode = mode,
                 speedIndex = nextSpeedIdx,
-                isPlaying = if (mode == CosmosMode.HELICAL) true else cur.isPlaying,
+                isPlaying = skyMode || mode == CosmosMode.HELICAL || cur.isPlaying,
+                isReversed = !skyMode && cur.isReversed,
+                simEpochMillis = if (skyMode) now else cur.simEpochMillis,
+                clockSyncVersion = cur.clockSyncVersion + if (skyMode) 1L else 0L,
+                skyAim = null, gyroscopeEnabled = false,
+                bodyTelemetry = if (skyMode) AstrophysicsEngine.computeBodyTelemetry(cur.selectedBody, now) else cur.bodyTelemetry,
                 settings = updatedSettings,
                 skyTelemetry = nextSky,
                 helicalTelemetry = if (mode == CosmosMode.HELICAL) cur.helicalTelemetry.copy(distanceTraveledKm = 0.0) else cur.helicalTelemetry,
@@ -250,6 +306,8 @@ class CosmosViewModel(
         _uiState.update {
             it.copy(
                 simEpochMillis = now,
+                skyAim = null,
+                isPlaying = true,
                 isReversed = false,
                 speedIndex = 0,
                 bodyTelemetry = tele,
@@ -270,7 +328,34 @@ class CosmosViewModel(
     }
 
     fun toggleCinemaMode() {
-        _uiState.update { it.copy(cinemaMode = !it.cinemaMode, activeDrawer = ActiveDrawer.NONE) }
+        _uiState.update { it.copy(cinemaMode = !it.cinemaMode, cinemaOrbit = false, activeDrawer = ActiveDrawer.NONE) }
+    }
+
+    fun cycleCinemaLens() {
+        _uiState.update { state ->
+            val next = when (state.cinemaFovDeg) {
+                48 -> 30
+                30 -> 65
+                else -> 48
+            }
+            state.copy(cinemaFovDeg = next)
+        }
+    }
+
+    fun cycleCinemaExposure() {
+        _uiState.update { it.copy(cinemaExposure = if (it.cinemaExposure == 1) -1 else it.cinemaExposure + 1) }
+    }
+
+    fun selectHelixShot(tunnel: Boolean) {
+        _uiState.update { it.copy(helixTunnel = tunnel) }
+    }
+
+    fun toggleHelixGlow() {
+        _uiState.update { it.copy(helixGlow = !it.helixGlow) }
+    }
+
+    fun toggleCinemaOrbit() {
+        _uiState.update { it.copy(cinemaOrbit = !it.cinemaOrbit) }
     }
 
     fun toggleInfoExpanded() {
@@ -303,7 +388,7 @@ class CosmosViewModel(
     fun openDrawer(drawer: ActiveDrawer) {
         audio8D.triggerChime(600f)
         _uiState.update {
-            it.copy(activeDrawer = if (it.activeDrawer == drawer) ActiveDrawer.NONE else drawer)
+            it.copy(activeDrawer = if (it.activeDrawer == drawer) ActiveDrawer.NONE else drawer, toastMessage = null)
         }
     }
 
@@ -376,7 +461,7 @@ class CosmosViewModel(
         audio8D.triggerChime(620f)
         _uiState.update {
             it.copy(
-                selectedCity = city,
+                selectedCity = city, skyAim = null,
                 skyTelemetry = AstrophysicsEngine.computeSkyTelemetry(
                     city, it.simEpochMillis, it.skyTelemetry.cameraAzimuthDeg, it.skyTelemetry.cameraAltitudeDeg
                 )
@@ -416,6 +501,7 @@ class CosmosViewModel(
                 settings = it.settings.copy(spacetimeGrid = next)
             )
         }
+        persistSettings()
         showToast(if (next) "تم تفعيل نسيج انحناء الزمكان (أينشتاين)" else "تم إخفاء نسيج الزمكان")
     }
 
@@ -445,9 +531,11 @@ class CosmosViewModel(
     }
 
     private fun fetchWeatherForCity(city: CityLocation) {
-        viewModelScope.launch {
+        weatherJob?.cancel()
+        _uiState.update { it.copy(weather = WeatherInfo()) }
+        weatherJob = viewModelScope.launch {
             val w = weatherRepo.fetchLiveWeather(city)
-            _uiState.update { it.copy(weather = w) }
+            if (isActive) _uiState.update { if (it.selectedCity == city) it.copy(weather = w) else it }
         }
     }
 

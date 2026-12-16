@@ -7,25 +7,22 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Visibility
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -33,6 +30,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -40,6 +38,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -51,6 +51,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
+import com.example.data.PlanetTextureLoader
 import com.example.data.SnapshotSaver
 import com.example.domain.ActiveDrawer
 import com.example.domain.CosmosMode
@@ -58,6 +59,9 @@ import com.example.engine.CosmosGlRenderer
 import com.example.engine.CosmosGlSurfaceView
 import com.example.sensors.SkyGyroscopeController
 import com.example.ui.components.BlackHoleLabHudCard
+import com.example.ui.components.NightObservatory
+import com.example.ui.components.VoyageControls
+import com.example.ui.components.CinemaControls
 import com.example.ui.components.BottomControlDock
 import com.example.ui.components.EarthSkyHudCard
 import com.example.ui.components.HelicalVortexHudCard
@@ -71,6 +75,10 @@ import com.example.ui.theme.HairlineGold
 import com.example.ui.theme.ObsidianSheet
 import com.example.ui.theme.ObsidianVoid
 import com.example.viewmodel.CosmosViewModel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.launch
 
 @Composable
 fun CosmosScreen(
@@ -84,11 +92,27 @@ fun CosmosScreen(
 
     var glSurfaceRef by remember { mutableStateOf<CosmosGlSurfaceView?>(null) }
 
+    var saving by remember { mutableStateOf(false) }
+
+    fun captureScene() {
+        if (saving) return
+        val surface = glSurfaceRef ?: return
+        saving = true
+        SnapshotSaver.captureAndSave(context, surface) { ok ->
+            saving = false
+            val message = if (ok) R.string.toast_snapshot_saved else R.string.toast_snapshot_failed
+            viewModel.showToast(context.getString(message))
+        }
+    }
+
     val renderer = remember {
         CosmosGlRenderer { bhTelemetry, projectedLabels, yawRad, skyAz, skyAlt ->
             viewModel.onRendererTelemetry(bhTelemetry, projectedLabels, yawRad, skyAz, skyAlt)
         }
     }
+
+    val textureSession by renderer.textureSession.collectAsStateWithLifecycle()
+    val detailReady = textureSession?.detailReady?.collectAsStateWithLifecycle()?.value == true
 
     val gyroController = remember(context) {
         SkyGyroscopeController(context) { az, alt ->
@@ -98,22 +122,43 @@ fun CosmosScreen(
 
     LaunchedEffect(Unit) {
         viewModel.setGyroAvailability(gyroController.isAvailable)
-        if (enableGlSurface) {
-            viewModel.startStreamingNasaTextures { key, bmp ->
-                renderer.enqueueTexture(key, bmp)
+    }
+
+    LaunchedEffect(renderer, enableGlSurface) {
+        if (!enableGlSurface) return@LaunchedEffect
+        val loader = PlanetTextureLoader(context.cacheDir)
+        renderer.textureSession.filterNotNull().collectLatest { session ->
+            coroutineScope {
+                launch { session.loaded.collect { viewModel.onTextureProgress(it) } }
+                session.stream(loader)
             }
         }
     }
 
-    LaunchedEffect(state) {
-        renderer.updateState(state)
+    androidx.compose.runtime.SideEffect { renderer.updateState(state) }
+    LaunchedEffect(glSurfaceRef, state.nightPlannerOpen) {
+        glSurfaceRef?.renderMode = if (state.nightPlannerOpen) {
+            android.opengl.GLSurfaceView.RENDERMODE_WHEN_DIRTY
+        } else android.opengl.GLSurfaceView.RENDERMODE_CONTINUOUSLY
+    }
+
+    val sensorsOn = state.gyroscopeEnabled && state.mode == CosmosMode.EARTH_SKY &&
+        state.voyage == null && !state.nightPlannerOpen
+    LaunchedEffect(sensorsOn) {
+        gyroController.setActive(sensorsOn && lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
     }
 
     DisposableEffect(lifecycleOwner, glSurfaceRef) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_RESUME -> glSurfaceRef?.onResume()
+                Lifecycle.Event.ON_RESUME -> {
+                    glSurfaceRef?.onResume()
+                    val current = viewModel.uiState.value
+                    gyroController.setActive(current.gyroscopeEnabled && current.mode == CosmosMode.EARTH_SKY &&
+                        !current.nightPlannerOpen && current.voyage == null)
+                }
                 Lifecycle.Event.ON_PAUSE -> {
+                    viewModel.pauseVoyage()
                     glSurfaceRef?.onPause()
                     gyroController.setActive(false)
                 }
@@ -127,6 +172,9 @@ fun CosmosScreen(
         }
     }
 
+    val exploring = state.voyage == null && !state.nightPlannerOpen
+    BackHandler(enabled = state.nightPlannerOpen) { viewModel.openNightPlanner(false) }
+    BackHandler(enabled = state.voyage != null) { viewModel.exitVoyage() }
     BackHandler(enabled = state.cinemaMode) {
         viewModel.toggleCinemaMode()
     }
@@ -135,10 +183,10 @@ fun CosmosScreen(
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
-                .background(ObsidianVoid)
+                .then(if (enableGlSurface) Modifier.background(ObsidianVoid) else Modifier)
         ) {
-            val isWideScreen = maxWidth >= 780.dp
-            val isCompactWidth = maxWidth < 400.dp
+            val isWideScreen = maxWidth >= 700.dp || (maxWidth >= 560.dp && maxHeight < 500.dp)
+            val isCompactWidth = maxWidth < 480.dp || maxHeight < 500.dp
 
             // Layer 1: Full-Bleed Hardware-Accelerated OpenGL ES 3.0 Relativistic Viewport
             if (enableGlSurface) {
@@ -155,18 +203,21 @@ fun CosmosScreen(
             // Layer 2: Dynamic Projected Astronomical Labels
             ProjectedLabelsOverlay(
                 labels = labels,
-                visible = state.settings.labels && !state.cinemaMode
+                visible = state.settings.labels && !state.cinemaMode && exploring
             )
+
+            var dockHeight by remember { mutableStateOf(0) }
 
             // Layer 3 & 4: Luxury Top Command Bar + Floating Side HUDs (stacked cleanly without overlap)
             Column(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .fillMaxWidth()
+                    .fillMaxSize()
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
                     .statusBarsPadding()
             ) {
                 AnimatedVisibility(
-                    visible = !state.cinemaMode,
+                    visible = !state.cinemaMode && exploring,
                     enter = fadeIn() + slideInVertically { -it / 2 },
                     exit = fadeOut() + slideOutVertically { -it / 2 }
                 ) {
@@ -176,117 +227,70 @@ fun CosmosScreen(
                         isCompactWidth = isCompactWidth,
                         onSelectMode = viewModel::selectMode,
                         onToggleAudio8D = viewModel::toggleAudio8D,
-                        onTakeSnapshot = {
-                            val sv = glSurfaceRef
-                            if (sv != null) {
-                                SnapshotSaver.captureAndSave(context, sv) { ok ->
-                                    viewModel.showToast(
-                                        context.getString(
-                                            if (ok) R.string.toast_snapshot_saved else R.string.toast_snapshot_failed
-                                        )
-                                    )
-                                }
-                            } else {
-                                viewModel.showToast(context.getString(R.string.toast_snapshot_failed))
-                            }
-                        },
+                        onTakeSnapshot = ::captureScene,
                         onToggleCinema = viewModel::toggleCinemaMode
                     )
                 }
 
-                AnimatedVisibility(
-                    visible = !state.cinemaMode && state.activeDrawer == ActiveDrawer.NONE,
-                    enter = fadeIn(),
-                    exit = fadeOut(),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 16.dp, end = 16.dp, top = 8.dp)
-                ) {
-                    if (isWideScreen) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.Top
-                        ) {
-                            if (state.mode == CosmosMode.SPACE || state.mode == CosmosMode.GALAXY) {
-                                TelemetryInfoCard(
-                                    state = state,
-                                    onToggleExpand = viewModel::toggleInfoExpanded
-                                )
-                            } else {
-                                Spacer(Modifier.width(1.dp))
-                            }
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                if (state.mode == CosmosMode.HELICAL) {
-                                    HelicalVortexHudCard(state = state)
-                                }
-                                if (state.mode == CosmosMode.EARTH_SKY) {
-                                    EarthSkyHudCard(
-                                        state = state,
-                                        onToggleGyro = {
-                                            viewModel.toggleGyroscope { enable -> gyroController.setActive(enable) }
-                                        }
-                                    )
-                                }
-                                if (state.mode == CosmosMode.BLACK_HOLE) {
-                                    BlackHoleLabHudCard(
-                                        state = state,
-                                        onSelectPreset = viewModel::selectBlackHolePreset,
-                                        onToggleDive = viewModel::toggleDiveToHorizon,
-                                        onOpenPhysicsSheet = { viewModel.openDrawer(ActiveDrawer.BLACK_HOLE) }
-                                    )
-                                }
-                            }
-                        }
-                    } else {
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
+                // Reserve the dock's measured height, including navigation insets and wrapped text.
+                // Only the card scrolls, so the rest of the viewport still receives GL gestures.
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    val oppositeSide = isWideScreen && state.mode != CosmosMode.SPACE && state.mode != CosmosMode.GALAXY
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = !state.cinemaMode && exploring && state.activeDrawer == ActiveDrawer.NONE,
+                        enter = fadeIn(), exit = fadeOut(),
+                        modifier = Modifier.align(if (oppositeSide) Alignment.TopEnd else Alignment.TopStart)
+                            .padding(start = 16.dp, end = 16.dp, top = 8.dp)
+                    ) {
+                        key(state.mode) {
+                            val card = Modifier.verticalScroll(rememberScrollState())
                             when (state.mode) {
-                                CosmosMode.HELICAL -> HelicalVortexHudCard(state = state)
+                                CosmosMode.HELICAL -> HelicalVortexHudCard(
+                                    state, viewModel::selectHelixShot, viewModel::toggleHelixGlow, card
+                                )
                                 CosmosMode.EARTH_SKY -> EarthSkyHudCard(
-                                    state = state,
+                                    state = state, modifier = card,
                                     onToggleGyro = {
                                         viewModel.toggleGyroscope { enable -> gyroController.setActive(enable) }
                                     }
                                 )
                                 CosmosMode.BLACK_HOLE -> BlackHoleLabHudCard(
-                                    state = state,
+                                    state = state, modifier = card,
                                     onSelectPreset = viewModel::selectBlackHolePreset,
                                     onToggleDive = viewModel::toggleDiveToHorizon,
                                     onOpenPhysicsSheet = { viewModel.openDrawer(ActiveDrawer.BLACK_HOLE) }
                                 )
                                 else -> TelemetryInfoCard(
-                                    state = state,
+                                    state = state, modifier = card,
                                     onToggleExpand = viewModel::toggleInfoExpanded
                                 )
                             }
                         }
                     }
                 }
-            }
 
-            // Layer 5: Floating Bottom Control Dock
-            AnimatedVisibility(
-                visible = !state.cinemaMode && state.activeDrawer == ActiveDrawer.NONE,
-                enter = fadeIn() + slideInVertically { it / 2 },
-                exit = fadeOut() + slideOutVertically { it / 2 },
-                modifier = Modifier.align(Alignment.BottomCenter)
-            ) {
-                BottomControlDock(
-                    state = state,
-                    onSelectBody = viewModel::selectBody,
-                    onSelectBlackHole = { viewModel.selectMode(CosmosMode.BLACK_HOLE) },
-                    onTogglePlay = viewModel::togglePlay,
-                    onToggleReverse = viewModel::toggleReverse,
-                    onResetNow = viewModel::resetToNow,
-                    onSelectSpeed = viewModel::selectSpeed,
-                    onOpenStudio = { viewModel.openDrawer(ActiveDrawer.STUDIO) },
-                    onToggleSpacetime = viewModel::toggleSpacetimeGrid,
-                    onOpenPlaces = { viewModel.openDrawer(ActiveDrawer.PLACES) },
-                    onOpenSettings = { viewModel.openDrawer(ActiveDrawer.SETTINGS) }
-                )
+                // Layer 5: Floating Bottom Control Dock
+                AnimatedVisibility(
+                    visible = !state.cinemaMode && exploring && state.activeDrawer == ActiveDrawer.NONE,
+                    enter = fadeIn() + slideInVertically { it / 2 },
+                    exit = fadeOut() + slideOutVertically { it / 2 },
+                    modifier = Modifier.align(Alignment.CenterHorizontally).onSizeChanged { dockHeight = it.height }
+                ) {
+                    BottomControlDock(
+                        state = state,
+                        onSelectBody = viewModel::selectBody,
+                        onTogglePlay = viewModel::togglePlay,
+                        onToggleReverse = viewModel::toggleReverse,
+                        onResetNow = viewModel::resetToNow,
+                        onSelectSpeed = viewModel::selectSpeed,
+                        onVoyage = viewModel::startVoyage,
+                        onNight = { viewModel.openNightPlanner(true) },
+                        onOpenStudio = { viewModel.openDrawer(ActiveDrawer.STUDIO) },
+                        onToggleSpacetime = viewModel::toggleSpacetimeGrid,
+                        onOpenPlaces = { viewModel.openDrawer(ActiveDrawer.PLACES) },
+                        onOpenSettings = { viewModel.openDrawer(ActiveDrawer.SETTINGS) }
+                    )
+                }
             }
 
             // Layer 6: Luxury Interactive Sheets (Studio, Places, Black Hole Physics, Settings)
@@ -304,35 +308,31 @@ fun CosmosScreen(
                 modifier = Modifier.align(if (isWideScreen) Alignment.BottomStart else Alignment.BottomCenter)
             )
 
-            // Layer 7: Cinema Mode Exit Floating Pill
-            AnimatedVisibility(
-                visible = state.cinemaMode,
-                enter = fadeIn(),
-                exit = fadeOut(),
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .statusBarsPadding()
-                    .padding(14.dp)
-            ) {
-                Row(
-                    modifier = Modifier
-                        .testTag("exit_cinema_button")
-                        .defaultMinSize(minHeight = 44.dp)
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(ObsidianSheet)
-                        .border(0.9.dp, HairlineGold, RoundedCornerShape(999.dp))
-                        .clickable { viewModel.toggleCinemaMode() }
-                        .padding(horizontal = 16.dp, vertical = 9.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(Icons.Rounded.Visibility, contentDescription = null, tint = ChampagneGold, modifier = Modifier.size(17.dp))
-                    Spacer(Modifier.width(7.dp))
-                    Text(
-                        text = stringResource(R.string.action_exit_cinema),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = ChampagneGold
-                    )
+            AnimatedVisibility(visible = state.cinemaMode, enter = fadeIn(), exit = fadeOut()) {
+                CinemaControls(
+                    state = state,
+                    detailReady = detailReady,
+                    saving = saving,
+                    onCapture = ::captureScene,
+                    onPlay = viewModel::togglePlay,
+                    onLens = viewModel::cycleCinemaLens,
+                    onOrbit = {
+                        if (state.mode == CosmosMode.HELICAL) viewModel.selectHelixShot(!state.helixTunnel)
+                        else viewModel.toggleCinemaOrbit()
+                    },
+                    onExposure = viewModel::cycleCinemaExposure,
+                    onExit = viewModel::toggleCinemaMode
+                )
+            }
+
+            if (state.nightPlannerOpen) {
+                NightObservatory(state, viewModel::observe, viewModel::toggleObservation) {
+                    viewModel.openNightPlanner(false)
                 }
+            }
+            state.voyage?.let {
+                VoyageControls(it, viewModel::toggleVoyage, viewModel::seekVoyage,
+                    viewModel::exitVoyage, ::captureScene, saving)
             }
 
             // Layer 8: Luxury Champagne Toast Notification
@@ -341,9 +341,12 @@ fun CosmosScreen(
                 enter = fadeIn() + slideInVertically { -it },
                 exit = fadeOut() + slideOutVertically { -it },
                 modifier = Modifier
-                    .align(Alignment.TopCenter)
+                    .align(if (exploring && !state.cinemaMode && state.activeDrawer == ActiveDrawer.NONE)
+                        Alignment.BottomCenter else Alignment.TopCenter)
                     .statusBarsPadding()
-                    .padding(top = if (isWideScreen) 68.dp else 112.dp, start = 16.dp, end = 16.dp)
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = with(LocalDensity.current) { dockHeight.toDp() } + 8.dp,
+                        top = if (isWideScreen) 74.dp else 138.dp)
             ) {
                 state.toastMessage?.let { msg ->
                     Box(

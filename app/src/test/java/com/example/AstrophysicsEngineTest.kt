@@ -14,6 +14,27 @@ class AstrophysicsEngineTest {
     private val sample2026EpochMillis = 1_774_000_000_000L // 2026-03-20
 
     @Test
+    fun `Kerr lapse matches independently simplified axis and equator limits`() {
+        val engine = AstrophysicsEngine
+        // r = 1 r_s, a = 0.4 r_s. On axis alpha² = Delta / (r² + a²),
+        // on equator alpha² = r Delta / (r³ + a² r + a²).
+        assertEquals(100.0 * kotlin.math.sqrt(0.16 / 1.16), engine.kerrTimeDilationPercent(1.0, 0.8, 0.0), 1e-10)
+        assertEquals(100.0 * kotlin.math.sqrt(0.16 / 1.32), engine.kerrTimeDilationPercent(1.0, 0.8), 1e-10)
+        assertEquals(kotlin.math.sqrt(0.5), engine.kerrEscapeVelocityC(2.0, 0.0), 1e-12)
+        for (spin in listOf(0.0, 0.8, 0.998)) {
+            val horizon = engine.kerrEventHorizon(spin)
+            assertEquals(0.0, engine.kerrTimeDilationPercent(horizon, spin), 0.0)
+            assertEquals(1.0, engine.kerrEscapeVelocityC(horizon, spin), 0.0)
+            for (r in listOf(horizon + 1e-8, 2.0, 100.0)) {
+                val lapse = engine.kerrTimeDilationPercent(r, spin, 0.67) / 100.0
+                val beta = engine.kerrEscapeVelocityC(r, spin, Math.PI - 0.67)
+                assertTrue(lapse > 0 && lapse < 1)
+                assertEquals(1.0, lapse * lapse + beta * beta, 1e-12)
+            }
+        }
+    }
+
+    @Test
     fun `schwarzschild limit matches exact general relativity constants`() {
         assertEquals(1.0, AstrophysicsEngine.kerrEventHorizon(0.0), 1e-6)
         assertEquals(3.0, AstrophysicsEngine.kerrIsco(0.0), 1e-4)
@@ -161,9 +182,8 @@ class AstrophysicsEngineTest {
                 livePos = liveEarth,
                 outPoints4 = buf
             )
-            cache.commitFrame(t)
 
-            assertEquals("Expected segs + 2 vertices", segs + 2, count)
+            assertEquals(if (frame == 0) segs + 1 else segs + 2, count)
             val tail = com.example.domain.Vec3(buf[0], buf[1], buf[2])
             val headIdx = (count - 1) * 4
             val head = com.example.domain.Vec3(buf[headIdx], buf[headIdx + 1], buf[headIdx + 2])

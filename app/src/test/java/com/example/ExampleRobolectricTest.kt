@@ -78,6 +78,14 @@ class ExampleRobolectricTest {
         assertTrue("Helical mode engages vortex speed >= 30d/s", viewModel.uiState.value.speedIndex >= 4)
         composeTestRule.onNodeWithTag("helical_vortex_hud").assertIsDisplayed()
 
+        composeTestRule.onNodeWithTag("helix_tunnel").performClick()
+        assertTrue(viewModel.uiState.value.helixTunnel)
+        composeTestRule.onNodeWithTag("helix_glow").performClick()
+        assertFalse(viewModel.uiState.value.helixGlow)
+        assertTrue(viewModel.uiState.value.settings.hdrBloom)
+        composeTestRule.onNodeWithTag("helix_panorama").performClick()
+        assertFalse(viewModel.uiState.value.helixTunnel)
+
         // Switch to Kerr Black Hole Lab mode (scroll horizontal mode bar first on compact screens)
         composeTestRule.onNodeWithTag("mode_black_hole").performScrollTo().performClick()
         assertEquals(CosmosMode.BLACK_HOLE, viewModel.uiState.value.mode)
@@ -110,7 +118,23 @@ class ExampleRobolectricTest {
         composeTestRule.onNodeWithTag("cinema_button").performClick()
         assertTrue(viewModel.uiState.value.cinemaMode)
         composeTestRule.onNodeWithTag("exit_cinema_button").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("cinema_capture").assertIsDisplayed()
+        val wasPlaying = viewModel.uiState.value.isPlaying
+        composeTestRule.onNodeWithTag("cinema_play").performClick()
+        assertEquals(!wasPlaying, viewModel.uiState.value.isPlaying)
+        composeTestRule.onNodeWithTag("cinema_orbit").performClick()
+        assertTrue(viewModel.uiState.value.cinemaOrbit)
+        for (fov in listOf(30, 65, 48)) {
+            composeTestRule.onNodeWithTag("cinema_lens").performClick()
+            assertEquals(fov, viewModel.uiState.value.cinemaFovDeg)
+        }
+        for (ev in listOf(1, -1, 0)) {
+            composeTestRule.onNodeWithTag("cinema_exposure").performClick()
+            assertEquals(ev, viewModel.uiState.value.cinemaExposure)
+        }
+        composeTestRule.onNodeWithTag("cinema_grid").performClick()
         composeTestRule.onNodeWithTag("exit_cinema_button").performClick()
+        assertFalse(viewModel.uiState.value.cinemaOrbit)
         assertFalse(viewModel.uiState.value.cinemaMode)
     }
 }

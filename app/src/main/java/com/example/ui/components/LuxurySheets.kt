@@ -8,7 +8,6 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,7 +25,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -62,13 +60,13 @@ import com.example.ui.theme.AccretionAmber
 import com.example.ui.theme.AccretionGlow
 import com.example.ui.theme.AstralCyan
 import com.example.ui.theme.AstralCyanSoft
-import com.example.ui.theme.ChampagneBright
 import com.example.ui.theme.ChampagneGold
 import com.example.ui.theme.HairlineAmber
 import com.example.ui.theme.HairlineGold
 import com.example.ui.theme.HairlineLight
 import com.example.ui.theme.JetBrainsMonoFontFamily
-import com.example.ui.theme.StarlightInk
+import com.example.ui.theme.NebulaSlate
+import com.example.ui.theme.ObsidianDeep
 import java.util.Locale
 
 @Composable
@@ -101,7 +99,7 @@ fun LuxuryDrawerHost(
                 .padding(horizontal = 10.dp, vertical = 10.dp)
                 .widthIn(max = 440.dp)
                 .fillMaxWidth()
-                .heightIn(max = 520.dp),
+                .heightIn(max = 548.dp),
             shape = RoundedCornerShape(24.dp),
             borderColor = if (isBh) HairlineAmber else HairlineGold,
             sheetTone = true,
@@ -127,22 +125,8 @@ fun LuxuryDrawerHost(
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                         color = if (isBh) AccretionGlow else ChampagneGold
                     )
-                    Box(
-                        modifier = Modifier
-                            .testTag("close_drawer_button")
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .background(Color(0x16FFFFFF))
-                            .clickable(onClick = onClose),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = stringResource(R.string.action_close),
-                            tint = StarlightInk,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
+                    ConsoleIcon(Icons.Rounded.Close, stringResource(R.string.action_close),
+                        "close_drawer_button", onClose, round = true)
                 }
                 HorizontalDivider(color = HairlineLight, thickness = 0.7.dp)
 
@@ -188,7 +172,7 @@ private fun StudioSheetContent(
     onApplyPreset: (StudioPreset) -> Unit,
     onUpdate: ((StudioConfig) -> StudioConfig) -> Unit
 ) {
-    LuxurySectionHeader("أنماط فاخرة جاهزة")
+    LuxurySectionHeader("إعدادات مسبقة")
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -231,9 +215,9 @@ private fun StudioSheetContent(
         onValueChange = { v -> onUpdate { it.copy(visualSpin = v) } }
     )
 
-    LuxurySectionHeader("التفاصيل المجهرية والغلاف الجوي 8K")
+    LuxurySectionHeader("التفاصيل المجهرية والغلاف الجوي")
     LuxurySliderRow(
-        title = "عمق التضاريس والفوهات 8K",
+        title = "عمق التضاريس والفوهات",
         subtitle = "تفاصيل فائقة الحدة عند الاقتراب",
         value = studio.reliefDepth,
         valueRange = 0f..2.5f,
@@ -315,29 +299,23 @@ private fun PlacesSheetContent(
             modifier = Modifier
                 .weight(1f)
                 .testTag("fly_to_city_button")
-                .defaultMinSize(minHeight = 46.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(ChampagneGold.copy(alpha = 0.22f))
-                .border(0.9.dp, HairlineGold, RoundedCornerShape(14.dp))
-                .clickable(onClick = onFlyToCity)
+                .defaultMinSize(minHeight = 48.dp)
+                .consoleKey(material = Finish.GOLD, onClick = onFlyToCity)
                 .padding(horizontal = 10.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(Icons.Rounded.FlightTakeoff, contentDescription = null, tint = ChampagneBright, modifier = Modifier.size(17.dp))
+            Icon(Icons.Rounded.FlightTakeoff, contentDescription = null, tint = ObsidianDeep, modifier = Modifier.size(17.dp))
             Spacer(Modifier.width(6.dp))
-            Text(stringResource(R.string.action_fly_location), style = MaterialTheme.typography.labelLarge, color = ChampagneBright)
+            Text(stringResource(R.string.action_fly_location), style = MaterialTheme.typography.labelLarge, color = ObsidianDeep)
         }
 
         Row(
             modifier = Modifier
                 .weight(1f)
                 .testTag("view_city_sky_button")
-                .defaultMinSize(minHeight = 46.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(AstralCyan.copy(alpha = 0.18f))
-                .border(0.9.dp, AstralCyan.copy(alpha = 0.58f), RoundedCornerShape(14.dp))
-                .clickable(onClick = onViewCitySky)
+                .defaultMinSize(minHeight = 48.dp)
+                .consoleKey(material = Finish.INSET, onClick = onViewCitySky)
                 .padding(horizontal = 10.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically
@@ -445,6 +423,16 @@ private fun SettingsSheetContent(
         }
     }
 
+    LuxuryToggleRow(
+        "خرائط 8K عند التقريب",
+        checked = settings.detailMaps,
+        onCheckedChange = { enabled -> onUpdate { it.copy(detailMaps = enabled) } }
+    )
+    Text(
+        text = "اختر الجودة الفائقة، أوقف الزمن أو اختر 1× ثم قرّب الكاميرا. حتى 24 ميغابايت للخريطة عبر أي شبكة على الأجهزة المدعومة.",
+        style = MaterialTheme.typography.bodySmall,
+        color = NebulaSlate
+    )
     LuxurySliderRow(
         title = "التعريض السينمائي (HDR Exposure)",
         value = settings.exposure,
@@ -463,7 +451,7 @@ private fun SettingsSheetContent(
     LuxuryToggleRow("المدارات والمسارات المضيئة", checked = settings.orbits, onCheckedChange = { c -> onUpdate { it.copy(orbits = c) } })
     LuxuryToggleRow("التسميات الفلكية الحية", checked = settings.labels, onCheckedChange = { c -> onUpdate { it.copy(labels = c) } })
     LuxuryToggleRow("خطوط الأبراج السماوية", checked = settings.constellations, onCheckedChange = { c -> onUpdate { it.copy(constellations = c) } })
-    LuxuryToggleRow("مقياس مسافات حقيقي 1:1", checked = settings.trueScale, onCheckedChange = { c -> onUpdate { it.copy(trueScale = c) } })
+    LuxuryToggleRow("مسافات مدارية حقيقية مع حد أدنى لحجم الأجرام", checked = settings.trueScale, onCheckedChange = { c -> onUpdate { it.copy(trueScale = c) } })
     LuxuryToggleRow("توهّج HDR السينمائي (Bloom)", checked = settings.hdrBloom, onCheckedChange = { c -> onUpdate { it.copy(hdrBloom = c) } })
 
     LuxurySectionHeader("الحقوق والمصادر")

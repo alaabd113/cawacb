@@ -41,6 +41,10 @@ enum class CelestialBodyId {
     SUN, MERCURY, VENUS, EARTH, MOON, MARS, JUPITER, SATURN, URANUS, NEPTUNE
 }
 
+/** Display floor keeps small bodies visible in the orbital-distance mode. */
+val PlanetSpec.orbitalScaleRadius: Float
+    get() = (radiusKm / AstrophysicsEngine.AU_KM * AstrophysicsEngine.SCENE_AU).toFloat().coerceAtLeast(0.08f)
+
 object SolarCatalog {
     val planets: List<PlanetSpec> = listOf(
         PlanetSpec(
@@ -220,7 +224,7 @@ object CityCatalog {
 }
 
 enum class StudioPreset(val labelAr: String) {
-    REALISTIC_8K("واقعي 8K"),
+    REALISTIC_8K("واقعي"),
     CINEMA_HDR("سينمائي HDR"),
     EXTREME_RELIEF("تضاريس قصوى"),
     STYLIZED_RINGS("تفلطح وحلقات")
@@ -257,15 +261,16 @@ enum class RenderQuality(
     val bhMaxSteps: Int,
     val bloomEnabled: Boolean
 ) {
-    ULTRA_8K("فائقة (8K Ultra)", "8K HDR", 1.0f, 108, true),
-    HIGH_4K("عالية (4K)", "4K HDR", 0.85f, 88, true),
-    BALANCED("متوسطة", "HD+", 0.70f, 68, true),
+    ULTRA_8K("فائقة", "Ultra", 1.0f, 108, true),
+    HIGH_4K("عالية", "High", 0.85f, 88, true),
+    BALANCED("متوسطة", "Med", 0.70f, 68, true),
     ECO("اقتصادية", "ECO", 0.55f, 52, false)
 }
 
 data class EngineSettings(
     val helicalMotion: Boolean = false,
     val spacetimeGrid: Boolean = false,
+    val detailMaps: Boolean = false,
     val liveClouds: Boolean = true,
     val cosmicDust: Boolean = true,
     val asteroidBelt: Boolean = true,
@@ -283,8 +288,13 @@ data class WeatherInfo(
     val cloudCoverPercent: Int = 28,
     val temperatureC: Double = 22.0,
     val descriptionAr: String = "سماء صافية جزئياً",
-    val isLive: Boolean = false
+    val isLive: Boolean = false,
+    val measuredAt: Long = 0L
 )
+
+fun WeatherInfo.appliesAt(epoch: Long, now: Long = System.currentTimeMillis()): Boolean =
+    isLive && kotlin.math.abs(now - measuredAt) <= 3_600_000L &&
+        kotlin.math.abs(epoch - measuredAt) <= 3_600_000L
 
 data class BlackHoleTelemetry(
     val distanceRs: Double = 14.2,
@@ -367,7 +377,12 @@ data class CosmosUiState(
     val isPlaying: Boolean = true,
     val isReversed: Boolean = false,
     val speedIndex: Int = 2, // 1 day/sec feels alive & majestic immediately
+    val helixTunnel: Boolean = false,
+    val helixGlow: Boolean = true,
     val cinemaMode: Boolean = false,
+    val cinemaFovDeg: Int = 48,
+    val cinemaOrbit: Boolean = false,
+    val cinemaExposure: Int = 0,
     val infoExpanded: Boolean = false,
     val audio8DEnabled: Boolean = false,
     val gyroscopeEnabled: Boolean = false,
@@ -383,6 +398,10 @@ data class CosmosUiState(
     val helicalTelemetry: HelicalTelemetry = HelicalTelemetry(),
     val texturesLoadedCount: Int = 0,
     val texturesTotalCount: Int = 11,
+    val nightPlannerOpen: Boolean = false,
+    val savedNights: List<Observation> = emptyList(),
+    val skyAim: HorizontalCoords? = null,
+    val voyage: Voyage? = null,
     val splashVisible: Boolean = true,
     val toastMessage: String? = null,
     val flyToTrigger: Long = 0L,
